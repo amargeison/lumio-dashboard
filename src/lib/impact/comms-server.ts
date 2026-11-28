@@ -7,6 +7,13 @@
 // IMPACT_COMMS_DRY=on (local testing only, never set on the server) sends nothing to
 // Resend: each email gets a made-up provider id instead, so statuses and webhooks can
 // be tested end to end without mailing anyone.
+//
+// IMPACT_NEWSLETTER_SENDING_OFF=ten-project,…  orgs that may build newsletters and send
+// themselves tests, but not send to families (until they move over from their old
+// mailing tool). Server-side only: nothing in the portal can change it.
+//
+// Every send to families first checks the Resend account's allowance (email-quota.ts):
+// one that would go over it is refused before anything is sent.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { audienceMembers, parseAudience, type Audience, type AudienceData, type AudienceFamily } from './audiences'
@@ -19,9 +26,34 @@ import { loadWeeklyData } from './weekly-server'
 import { brandFor, type ImpactOrgSettings } from './org'
 import { addDays } from './comms-settings'
 import type { NewsletterFacts } from './ai-prompt'
+import { allowanceProblem, emailAllowance } from './email-quota'
 
 export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
+
+/** May this org send newsletters to families? (Tests to the HQ are always allowed.) */
+export const sendingAllowed = (slug: string) => !(process.env.IMPACT_NEWSLETTER_SENDING_OFF ?? '').split(',').map(x => x.trim()).filter(Boolean).includes(slug)
+export const SENDING_OFF_MESSAGE = 'Sending to families is switched off for this organisation for now. You can still build newsletters and send yourself tests. Lumio will switch sending on when you move over from your old mailing tool.'
+
+/** Would sending `count` emails now fit the account's allowance? Null if so, else why not. Dry runs skip it unless a test usage is set. */
+export async function allowanceCheck(count: number): Promise<string | null> {
+  if (commsDry() && !process.env.IMPACT_COMMS_DRY_USAGE) return null
+  const a = await emailAllowance(true)
+  if ('error' in a) return `Not sent: ${a.error} Nothing was sent; try again in a few minutes.`
+  return allowanceProblem(a, count)
+}
+
+/** Before "Send now" claims a newsletter: how many emails it would send, or why it can't go. Changes nothing. */
+export async function sendPreflight(service: SupabaseClient, org: OrgRow, audience: unknown): Promise<{ count: number } | { error: string }> {
+  if (!sendingAllowed(org.slug)) return { error: SENDING_OFF_MESSAGE }
+  const a = parseAudience(audience) as Audience | null
+  if (!a) return { error: 'Choose who this is for.' }
+  const data = await loadAudienceData(service, org.hq_id)
+  const count = planRecipients(audienceMembers(a, data, ukToday())).filter(p => p.status === 'queued').length
+  if (!count) return { error: 'Nobody in this audience can be emailed.' }
+  const problem = await allowanceCheck(count)
+  return problem ? { error: problem } : { count }
+}
 
 export const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, email_bounced_at, source, community_venue_id, created_at, signed_up_at, lapsed_at, waitlisted_at'
 
@@ -154,6 +186,7 @@ export async function continueSend(service: SupabaseClient, org: OrgRow, c: Camp
     await service.from('impact_campaigns').update({ status: 'failed', error: error.slice(0, 500), updated_at: new Date().toISOString() }).eq('id', c.id).eq('hq_id', org.hq_id)
     return { sent: 0, failed: 0, skipped: 0, left: 0, done: true, error }
   }
+  if (!sendingAllowed(org.slug)) return fail(SENDING_OFF_MESSAGE)
   const audience = parseAudience(c.audience) as Audience | null
   if (!audience) return fail('The audience for this newsletter isn’t valid.')
   const mailer = await mailerFor(org)
@@ -165,8 +198,8 @@ export async function continueSend(service: SupabaseClient, org: OrgRow, c: Camp
   if (c.layout === 'weekly') {
     const content = cleanWeekly(c.content)
     let weekly: WeeklyData
-    try { weekly = await loadWeeklyData(service, org, ukToday(), 'public', content) } catch (e) { return fail(`This week’s sessions couldn’t be read: ${e instanceof Error ? e.message : e}`) }
-    const problem = weeklyProblem(draft.subject, content, weekly)
+    try { weekly = await loadWeeklyData(service, org, new Date(), 'public', content) } catch (e) { return fail(`This week’s sessions couldn’t be read: ${e instanceof Error ? e.message : e}`) }
+    const problem = weeklyProblem(draft.subject, content, weekly, draft.preheader)
     if (problem) return fail(problem)
     render = f => mailer.buildWith(f, draft.subject, u => renderWeekly(draft.subject, draft.preheader, content, weekly, { venueId: f.community_venue_id ?? null, unsubscribeUrl: u }))
   } else if (!draft.subject || !draft.sections.length) return fail('This newsletter has no subject or no sections.')
@@ -176,6 +209,9 @@ export async function continueSend(service: SupabaseClient, org: OrgRow, c: Camp
   if (!existing) {
     const plan = planRecipients(audienceMembers(audience, data, ukToday()))
     if (!plan.length) return fail('Nobody is in this audience.')
+    // The whole newsletter must fit the account's allowance, or none of it goes.
+    const over = await allowanceCheck(plan.filter(p => p.status === 'queued').length)
+    if (over) return fail(over)
     for (let i = 0; i < plan.length; i += 500) {
       const { error } = await service.from('impact_campaign_recipients').upsert(plan.slice(i, i + 500).map(p => ({ ...p, hq_id: org.hq_id, campaign_id: c.id })), { onConflict: 'campaign_id,family_id,channel', ignoreDuplicates: true })
       if (error) return fail(`Recipients couldn’t be saved: ${error.message}`)

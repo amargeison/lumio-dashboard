@@ -3,10 +3,12 @@
 // preview, "Send me a test" and the real send render exactly the same thing.
 //
 // Order (an org's usual weekly email, tidied): hero photo, headline and intro, REGISTER
-// NOW · highlights (one large photo and three small) · this weekend's sessions, once,
-// grouped by area · review of the week · partner spotlight · why come · closing and
-// REGISTER NOW · footer (social links, why they're getting it, postal address,
-// unsubscribe). A family with a home venue also gets "Your session this weekend" at the top.
+// NOW · highlights (one large photo and three small) · the sessions, once, grouped by
+// area, each venue's name its link · review of the week · partner spotlight · why come ·
+// closing and REGISTER NOW · coming soon (names only) · footer (social links, why they're
+// getting it, postal address, unsubscribe). A family with a home venue also gets "Your
+// session …" at the top. Everything is worked out for the moment the email goes out:
+// sessions already started drop out, and from Sunday evening it's next weekend's email.
 //
 // Sessions, reviews and partners come from the org's own records when the email is
 // built; the AI never writes them. Every word is real text: images are photos only,
@@ -65,10 +67,25 @@ export function cleanWeekly(raw: unknown): WeeklyContent {
 /** Every image the content uses (for the public copies made on send). */
 export const weeklyMediaIds = (c: WeeklyContent) => [c.hero, ...c.highlights].map(p => p?.media).filter((m): m is string => !!m)
 
-export function weeklyProblem(subject: string | null | undefined, c: WeeklyContent, d: { registerUrl: string | null }): string | null {
+/**
+ * Why this newsletter can't be sent (or test-sent) yet, or null. With the week's records
+ * it also checks the words still fit the moment it goes out ("this weekend" sent on a
+ * Sunday evening is next weekend's email) and that the spotlight doesn't repeat the note.
+ */
+export function weeklyProblem(subject: string | null | undefined, c: WeeklyContent, d: { registerUrl: string | null } & Partial<WeeklyData>, preheader = ''): string | null {
   if (!line(subject, WEEKLY_LIMITS.subject)) return 'Add a subject line.'
   if (!c.intro.trim()) return 'Write the intro.'
   if (!d.registerUrl) return 'Add your REGISTER NOW link in Settings → Messaging → Weekly newsletter.'
+  if (d.venues && d.partners && d.noSession && d.today) {
+    const data = d as WeeklyData
+    const fields: [string, string][] = [['subject', String(subject)], ['preview line', preheader], ['headline', c.heroHeadline], ['intro', c.intro], ['spotlight headline', c.spotlightHeadline], ['closing', c.closing]]
+    for (const [name, text] of fields) {
+      const wrong = timingProblem(text, data)
+      if (wrong) return `The ${name} says “${wrong}”, but ${timingTruth(data)}. Change the words (or ask the AI again) before sending.`
+    }
+    const partner = c.partnerId ? data.partners.find(p => p.id === c.partnerId) : null
+    if (partner && noteShownPartners(data).has(partner.id)) return `${partner.name}’s description is already shown as the * note under the sessions. Choose another partner for the spotlight.`
+  }
   return null
 }
 
@@ -95,6 +112,8 @@ export interface WeeklyData {
   social: WeeklySocial
   /** UK date the email is built for, YYYY-MM-DD. */
   today: string
+  /** UK time it is built for, HH:MM (none: the start of the day). */
+  time?: string
   venues: WeeklyVenue[]
   /** Dates a venue has no session: 'venueId|YYYY-MM-DD'. */
   noSession: Set<string>
@@ -128,53 +147,155 @@ export const longDate = (iso: string) => {
 
 export interface SessionLine {
   venueId: string; venue: string; town: string | null; postcode: string | null
-  state: 'on' | 'off' | 'soon'
+  state: 'on' | 'off'
   date: string | null; dateLabel: string | null; time: string | null
   partner: { name: string; url: string | null } | null
   link: { label: string; url: string; direct: boolean } | null
   inclusive: boolean
 }
 
-/** Every venue that isn't paused, grouped by area (town), each with this week's date. */
-export function weekendSessions(d: Pick<WeeklyData, 'venues' | 'noSession' | 'partners' | 'registerUrl' | 'today'>): { area: string; lines: SessionLine[] }[] {
+// ─── When the email goes out ────────────────────────────────────────────────
+/** From Sunday at this time (UK), the weekend is over: the email is for next weekend. */
+export const SUNDAY_EVENING = 17 * 60
+const clockMinutes = (hhmm: string | undefined) => { const m = (hhmm ?? '').match(/^(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : 0 }
+
+/** When a session starts, in minutes after midnight, from what the venue says ("10am-11am", "1-2pm", "10:30"). */
+export function startMinutes(time: string | null): number | null {
+  const t = (time ?? '').toLowerCase()
+  const m = t.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?/)
+  if (!m) return null
+  let h = +m[1]; const min = +(m[2] ?? 0)
+  if (h > 23 || min > 59) return null
+  const ap = m[3] ?? null
+  if (ap === 'pm' && h < 12) h += 12
+  else if (ap === 'am' && h === 12) h = 0
+  else if (!ap && h < 8) h += 12   // "1-2pm", "2-3": nobody runs family tennis at 2am
+  return h * 60 + min
+}
+
+/**
+ * The days this email covers: from the moment it's sent to the end of that Sunday.
+ * Sent on a Sunday evening (or later), it covers next week instead.
+ */
+export function sendWindow(today: string, time?: string): { from: string; to: string; rolled: boolean } {
+  const rolled = isoDay(today) === 6 && clockMinutes(time) >= SUNDAY_EVENING
+  const from = rolled ? addDays(today, 1) : today
+  return { from, to: addDays(from, 6 - isoDay(from)), rolled }
+}
+
+export type SessionsWhen = 'today' | 'tomorrow' | 'this weekend' | 'next weekend' | 'this week'
+/** How the email should speak of its sessions, from when it is sent. */
+export function sessionsWhen(d: Pick<WeeklyData, 'venues' | 'noSession' | 'partners' | 'registerUrl' | 'today' | 'time'>): SessionsWhen {
+  const w = sendWindow(d.today, d.time)
+  if (w.rolled) return 'next weekend'
+  const dates = new Set(weekendSessions(d).flatMap(g => g.lines).filter(l => l.state === 'on').map(l => l.date!))
+  if (dates.size && [...dates].every(x => x === d.today)) return 'today'
+  if (dates.size && [...dates].every(x => x === addDays(d.today, 1))) return 'tomorrow'
+  if (!dates.size || [...dates].every(x => isoDay(x) >= 5)) return 'this weekend'
+  return 'this week'
+}
+const WHEN_TITLE: Record<SessionsWhen, string> = { today: 'Today’s sessions', tomorrow: 'Tomorrow’s sessions', 'this weekend': 'This weekend’s sessions', 'next weekend': 'Next weekend’s sessions', 'this week': 'This week’s sessions' }
+export const sessionsTitle = (w: SessionsWhen) => WHEN_TITLE[w]
+
+const TIMING_WORDS = ['today', 'tonight', 'tomorrow', 'this weekend', 'next weekend', 'this week'] as const
+/** The first time word in this text that isn't true when the email goes out, or null. */
+export function timingProblem(text: string, d: Pick<WeeklyData, 'venues' | 'noSession' | 'partners' | 'registerUrl' | 'today' | 'time'>): string | null {
+  const t = ` ${String(text ?? '').toLowerCase().replace(/[’']/g, "'")} `
+  if (!t.trim()) return null
+  const w = sendWindow(d.today, d.time)
+  const on = weekendSessions(d).flatMap(g => g.lines).filter(l => l.state === 'on').map(l => l.date!)
+  const truth: Record<(typeof TIMING_WORDS)[number], boolean> = {
+    today: on.includes(d.today),
+    tonight: false,
+    tomorrow: on.includes(addDays(d.today, 1)),
+    'this weekend': !w.rolled && (on.some(x => isoDay(x) >= 5) || !on.length),
+    'next weekend': w.rolled,
+    'this week': !w.rolled,
+  }
+  for (const word of TIMING_WORDS) {
+    const re = word === 'this week' ? /\bthis week\b(?!end)/ : new RegExp(`\\b${word}\\b`)
+    if (re.test(t) && !truth[word]) return word
+  }
+  return null
+}
+/** What is true instead, for the message when the words don't fit. */
+export function timingTruth(d: Pick<WeeklyData, 'venues' | 'noSession' | 'partners' | 'registerUrl' | 'today' | 'time'>): string {
+  const w = sessionsWhen(d)
+  return w === 'next weekend' ? 'when it goes out this weekend is over, so it lists next weekend’s sessions'
+    : w === 'today' ? 'when it goes out the only sessions left are today’s'
+    : w === 'tomorrow' ? 'when it goes out the only sessions left are tomorrow’s'
+    : `when it goes out it lists ${w}’s sessions`
+}
+
+/**
+ * The venues running in the days this email covers, grouped by area (town), each with
+ * its date. Paused and coming-soon venues aren't here (coming soon has its own list);
+ * a session that has already started when the email goes out drops out, and one whose
+ * next date is after this Sunday isn't this weekend's.
+ */
+export function weekendSessions(d: Pick<WeeklyData, 'venues' | 'noSession' | 'partners' | 'registerUrl' | 'today'> & { time?: string }): { area: string; lines: SessionLine[] }[] {
   const partners = new Map(d.partners.map(p => [p.id, p]))
-  const lines: SessionLine[] = d.venues.filter(v => v.status !== 'paused').map(v => {
-    const date = v.status === 'running' ? nextDate(v.day, d.today) : null
-    const state: SessionLine['state'] = v.status === 'coming_soon' ? 'soon' : !date || d.noSession.has(`${v.id}|${date}`) ? 'off' : 'on'
+  const w = sendWindow(d.today, d.time)
+  const now = clockMinutes(d.time)
+  const lines: SessionLine[] = []
+  for (const v of d.venues) {
+    if (v.status !== 'running') continue
+    const date = nextDate(v.day, w.from)
+    if (date && date > w.to) continue
+    const start = startMinutes(v.time)
+    if (date && date === d.today && start !== null && start <= now) continue
+    const state: SessionLine['state'] = !date || d.noSession.has(`${v.id}|${date}`) ? 'off' : 'on'
     const p = v.partnerId ? partners.get(v.partnerId) : null
-    // Every line has a link: the venue's own booking page while it runs, else REGISTER NOW.
+    // Every venue name links somewhere: its own booking page while it runs, else REGISTER NOW.
     const direct = state === 'on' && v.bookingUrl ? httpsUrl(v.bookingUrl) : null
     const link = direct ? { label: 'Book directly', url: direct, direct: true } : d.registerUrl ? { label: 'REGISTER NOW', url: d.registerUrl, direct: false } : null
-    return {
+    lines.push({
       venueId: v.id, venue: v.name, town: v.town, postcode: v.postcode, state,
       date: state === 'on' ? date : null, dateLabel: state === 'on' && date ? longDate(date) : null, time: state === 'on' ? v.time : null,
       partner: p ? { name: p.name, url: p.url } : null, link, inclusive: v.inclusive,
-    }
-  })
+    })
+  }
   const areas = new Map<string, SessionLine[]>()
   for (const l of lines) { const a = l.town?.trim() || 'Other venues'; areas.set(a, [...(areas.get(a) ?? []), l]) }
-  const rank = (l: SessionLine) => (l.state === 'on' ? 0 : l.state === 'off' ? 1 : 2)
+  const rank = (l: SessionLine) => (l.state === 'on' ? 0 : 1)
   return [...areas.entries()]
     .sort(([a], [b]) => (a === 'Other venues' ? 1 : b === 'Other venues' ? -1 : a.localeCompare(b)))
     .map(([area, ls]) => ({ area, lines: ls.sort((x, y) => rank(x) - rank(y) || (x.date ?? '').localeCompare(y.date ?? '') || x.venue.localeCompare(y.venue)) }))
 }
 
-/** The note under the list for venues marked *: each of their partners' own description. */
-export function inclusiveNote(groups: { lines: SessionLine[] }[], partners: WeeklyPartner[]): { text: string; url: string | null }[] {
-  const ids = new Set(groups.flatMap(g => g.lines).filter(l => l.inclusive).map(l => l.partner?.name).filter(Boolean))
-  if (!groups.some(g => g.lines.some(l => l.inclusive))) return []
-  const notes = partners.filter(p => ids.has(p.name) && p.description.trim()).map(p => ({ text: p.description.trim(), url: p.url }))
-  return notes.length ? notes : [{ text: 'Inclusive session: open to everyone.', url: null }]
+/** Venues not yet running, for the short "Coming soon" list at the end. No links. */
+export function comingSoon(d: Pick<WeeklyData, 'venues'>): { venueId: string; venue: string; town: string | null }[] {
+  return d.venues.filter(v => v.status === 'coming_soon').map(v => ({ venueId: v.id, venue: v.name, town: v.town?.trim() || null }))
+    .sort((a, b) => (a.town ?? '~').localeCompare(b.town ?? '~') || a.venue.localeCompare(b.venue))
 }
 
-/** "Your session this weekend", for a family whose home venue is known. */
-export function yourSession(groups: { lines: SessionLine[] }[], venueId: string | null | undefined): { title: string; body: string; link: SessionLine['link'] } | null {
+/** The note under the list for venues marked *: each of their partners' own description. */
+export function inclusiveNote(groups: { lines: SessionLine[] }[], partners: WeeklyPartner[]): { text: string; url: string | null; partnerId: string | null }[] {
+  const names = new Set(groups.flatMap(g => g.lines).filter(l => l.inclusive).map(l => l.partner?.name).filter(Boolean))
+  if (!groups.some(g => g.lines.some(l => l.inclusive))) return []
+  const notes = partners.filter(p => names.has(p.name) && p.description.trim()).map(p => ({ text: p.description.trim(), url: p.url, partnerId: p.id as string | null }))
+  return notes.length ? notes : [{ text: 'Inclusive session: open to everyone.', url: null, partnerId: null }]
+}
+/** Partners whose description this email already shows as the * note: not for the spotlight. */
+export const noteShownPartners = (d: Pick<WeeklyData, 'venues' | 'noSession' | 'partners' | 'registerUrl' | 'today' | 'time'>) =>
+  new Set(inclusiveNote(weekendSessions(d), d.partners).map(n => n.partnerId).filter((x): x is string => !!x))
+
+/** Does this text name the partner? (Case, curly quotes and "&"/"and" don't matter.) */
+export const namesPartner = (text: string, name: string) => {
+  const norm = (s: string) => s.toLowerCase().replace(/[’']/g, "'").replace(/&/g, 'and').replace(/\s+/g, ' ').trim()
+  return !!name.trim() && norm(text).includes(norm(name))
+}
+
+/** "Your session …", for a family whose home venue is known. */
+export function yourSession(groups: { lines: SessionLine[] }[], venueId: string | null | undefined, when: SessionsWhen = 'this weekend', soon: { venueId: string; venue: string }[] = []): { title: string; body: string; link: SessionLine['link'] } | null {
   if (!venueId) return null
+  const title = `Your session ${when}`
   const l = groups.flatMap(g => g.lines).find(x => x.venueId === venueId)
-  if (!l) return null
-  if (l.state === 'on') return { title: 'Your session this weekend', body: `${l.venue}, ${l.dateLabel}${l.time ? `, ${l.time}` : ''}`, link: l.link }
-  if (l.state === 'off') return { title: 'Your session this weekend', body: `There’s no session at ${l.venue} this week. The other sessions near you are below.`, link: null }
-  return { title: 'Your venue', body: `${l.venue} is coming soon. We’ll let you know when it starts.`, link: null }
+  if (l?.state === 'on') return { title, body: `${l.venue}, ${l.dateLabel}${l.time ? `, ${l.time}` : ''}`, link: l.link }
+  if (l) return { title, body: `There’s no session at ${l.venue} this week. The other sessions near you are below.`, link: null }
+  const s = soon.find(x => x.venueId === venueId)
+  if (s) return { title: 'Your venue', body: `${s.venue} is coming soon. We’ll let you know when it starts.`, link: null }
+  return null
 }
 
 // ─── The email ──────────────────────────────────────────────────────────────
@@ -196,7 +317,9 @@ const p = (t: string, extra = '') => t.split(/\n\s*\n/).map(x => x.trim()).filte
 export function renderWeekly(subject: string, preheader: string, c: WeeklyContent, d: WeeklyData, r: WeeklyRecipient): { html: string; text: string } {
   const colour = /^#[0-9a-f]{6}$/i.test(d.colour) ? d.colour : '#1f2937'
   const groups = weekendSessions(d)
-  const you = yourSession(groups, r.venueId)
+  const when = sessionsWhen(d)
+  const soon = comingSoon(d)
+  const you = yourSession(groups, r.venueId, when, soon)
   const notes = inclusiveNote(groups, d.partners)
   const image = (ph: WeeklyPhoto | null) => (ph?.media ? d.images[ph.media] ?? null : null)
   const hero = image(c.hero)
@@ -216,7 +339,8 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
       + `<div style="font-family:${FONT};font-size:17px;line-height:24px;font-weight:bold;color:#111111;">${esc(you.body)}</div>`
       + (you.link ? `<div style="margin-top:10px;">${button(you.link.label, you.link.url, colour)}</div>` : '')
       + `</td></tr></table>`, '6px 24px 4px'))
-    text.push(`${you.title.toUpperCase()}\n${you.body}${you.link ? `\n${you.link.label}: ${you.link.url}` : ''}`)
+    // Plain text: one REGISTER NOW link in the whole email, so only a venue's own booking link here.
+    text.push(`${you.title.toUpperCase()}\n${you.body}${you.link?.direct ? `\n${you.link.label}: ${you.link.url}` : ''}`)
   }
   // Hero, headline, intro, REGISTER NOW.
   if (hero) parts.push(row(img(hero, 552, 'border-radius:8px;'), '14px 24px 0'))
@@ -237,24 +361,28 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
     parts.push(row(h2('Highlights', colour) + img(big, 552, 'border-radius:8px;') + smallRow))
   }
 
-  // This weekend's sessions, once, by area.
+  // The sessions, once, by area. Each venue's name is its link (its own booking page,
+  // or REGISTER NOW); the big REGISTER NOW buttons stay at the top and bottom.
   if (groups.length) {
     const linesHtml = groups.map(g => `<div style="font-family:${FONT};font-size:13px;font-weight:bold;letter-spacing:1px;color:${colour};text-transform:uppercase;margin:16px 0 6px;">${esc(g.area)}</div>`
       + g.lines.map(l => {
         const where = [l.town, l.postcode].filter(Boolean).join(', ')
-        const status = l.state === 'on' ? `${esc(l.dateLabel ?? '')}${l.time ? ` · ${esc(l.time)}` : ''}` : l.state === 'off' ? '<b>No session this week</b>' : '<b>Coming soon</b>'
+        const name = `${esc(l.venue)}${l.inclusive ? '*' : ''}`
+        const nameHtml = l.link ? `<a href="${esc(l.link.url)}" target="_blank" style="color:#111111;font-weight:bold;text-decoration:underline;">${name}</a>` : `<b>${name}</b>`
+        const direct = l.link?.direct ? ` &nbsp;<a href="${esc(l.link.url)}" target="_blank" style="color:${colour};font-weight:bold;">Book directly</a>` : ''
+        const status = l.state === 'on' ? `${esc(l.dateLabel ?? '')}${l.time ? ` · ${esc(l.time)}` : ''}${direct}` : '<b>No session this week</b>'
         const partnerHtml = l.partner ? `<br><span style="color:#555555;">With ${l.partner.url ? `<a href="${esc(l.partner.url)}" target="_blank" style="color:#555555;">${esc(l.partner.name)}</a>` : esc(l.partner.name)}</span>` : ''
-        const linkHtml = l.link ? `<br><a href="${esc(l.link.url)}" target="_blank" style="color:${colour};font-weight:bold;">${esc(l.link.label)}</a>` : ''
         return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e5e5e5;"><tr><td style="padding:10px 0;font-family:${FONT};font-size:15px;line-height:22px;color:#222222;">`
-          + `<b>${esc(l.venue)}${l.inclusive ? '*' : ''}</b>${where ? `<br><span style="color:#555555;">${esc(where)}</span>` : ''}<br>${status}${partnerHtml}${linkHtml}</td></tr></table>`
+          + `${nameHtml}${where ? `<br><span style="color:#555555;">${esc(where)}</span>` : ''}<br>${status}${partnerHtml}</td></tr></table>`
       }).join('')).join('')
     const noteHtml = notes.map(n => `<p style="margin:10px 0 0;font-family:${FONT};font-size:13px;line-height:19px;color:#555555;">*${esc(n.text)}${n.url ? ` <a href="${esc(n.url)}" target="_blank" style="color:#555555;">${esc(n.url.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>` : ''}</p>`).join('')
-    parts.push(row(h2('This weekend’s sessions', colour) + linesHtml + noteHtml))
-    text.push(['THIS WEEKEND’S SESSIONS', ...groups.map(g => [`${g.area.toUpperCase()}`, ...g.lines.map(l => [
+    const title = sessionsTitle(when)
+    parts.push(row(h2(title, colour) + linesHtml + noteHtml))
+    text.push([title.toUpperCase(), ...groups.map(g => [`${g.area.toUpperCase()}`, ...g.lines.map(l => [
       `${l.venue}${l.inclusive ? '*' : ''}${[l.town, l.postcode].filter(Boolean).length ? `, ${[l.town, l.postcode].filter(Boolean).join(', ')}` : ''}`,
-      l.state === 'on' ? `${l.dateLabel}${l.time ? `, ${l.time}` : ''}` : l.state === 'off' ? 'No session this week' : 'Coming soon',
+      l.state === 'on' ? `${l.dateLabel}${l.time ? `, ${l.time}` : ''}` : 'No session this week',
       l.partner ? `With ${l.partner.name}` : '',
-      l.link ? `${l.link.label}: ${l.link.url}` : '',
+      l.link?.direct ? `Book directly: ${l.link.url}` : '',
     ].filter(Boolean).join('\n'))].join('\n\n')), ...notes.map(n => `*${n.text}${n.url ? ` ${n.url}` : ''}`)].join('\n\n'))
   }
 
@@ -270,11 +398,13 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
 
   // Partner spotlight: the partner's own description, as recorded.
   if (partner) {
-    parts.push(row(h2(c.spotlightHeadline || `Partner spotlight: ${partner.name}`, colour)
+    // The headline always names the partner: the HQ's (or the AI's) if it does, else ours.
+    const heading = c.spotlightHeadline && namesPartner(c.spotlightHeadline, partner.name) ? c.spotlightHeadline : `Partner spotlight: ${partner.name}`
+    parts.push(row(h2(heading, colour)
       + (partnerLogo ? `<div style="margin:0 0 12px;">${img(partnerLogo, Math.min(200, partnerLogo.width || 200), 'max-height:80px;width:auto;')}</div>` : '')
       + (partner.description ? p(partner.description) : `<p style="margin:0 0 12px;font-family:${FONT};font-size:16px;line-height:24px;color:#222222;">${esc(partner.name)}</p>`)
       + (partner.url ? `<p style="margin:0;font-family:${FONT};font-size:15px;"><a href="${esc(partner.url)}" target="_blank" style="color:${colour};font-weight:bold;">Find out more about ${esc(partner.name)}</a></p>` : '')))
-    text.push([`${(c.spotlightHeadline || `Partner spotlight: ${partner.name}`).toUpperCase()}`, partner.description, partner.url ? `Find out more: ${partner.url}` : ''].filter(Boolean).join('\n'))
+    text.push([heading.toUpperCase(), partner.description, partner.url ? `Find out more: ${partner.url}` : ''].filter(Boolean).join('\n'))
   }
 
   // Why come.
@@ -286,7 +416,13 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
   // Closing.
   if (c.closing || reg) {
     parts.push(row(p(c.closing, 'font-weight:bold;') + (reg ? button('REGISTER NOW', reg, colour, true) : ''), '20px 24px 24px'))
-    text.push([c.closing, reg ? `REGISTER NOW: ${reg}` : ''].filter(Boolean).join('\n\n'))
+    if (c.closing) text.push(c.closing)
+  }
+
+  // Coming soon: names only. No REGISTER NOW here; there's no interest link to offer.
+  if (soon.length) {
+    parts.push(row(h2('Coming soon', colour) + soon.map(v => `<p style="margin:0 0 6px;font-family:${FONT};font-size:15px;line-height:22px;color:#222222;"><b>${esc(v.venue)}</b>${v.town ? `<span style="color:#555555;">, ${esc(v.town)}</span>` : ''}</p>`).join(''), '4px 24px 22px'))
+    text.push(['COMING SOON', ...soon.map(v => `${v.venue}${v.town ? `, ${v.town}` : ''}`)].join('\n'))
   }
 
   // Footer.
@@ -340,16 +476,25 @@ export function numbersOk(text: string, facts: string): boolean {
   return (text.match(/\d+/g) ?? []).every(n => have.has(n))
 }
 
-export function checkWeeklyDraft(raw: unknown, facts: string, ids: { reviews: string[]; partners: string[] }): WeeklyAiDraft {
+/**
+ * With the week's records (`d`), also: any time word ("today", "this weekend") must be
+ * true when the email goes out, a partner whose description is already the * note can't
+ * be the spotlight, and the spotlight headline must name its partner.
+ */
+export function checkWeeklyDraft(raw: unknown, facts: string, ids: { reviews: string[]; partners: string[] }, d?: WeeklyData): WeeklyAiDraft {
   const j = (raw ?? {}) as Record<string, unknown>
-  const safe = (v: unknown, max: number, multi = false) => { const t = multi ? para(v, max) : line(v, max); return t && numbersOk(t, facts) ? t : '' }
-  const review = uuid(j.reviewId), partner = uuid(j.partnerId)
+  const safe = (v: unknown, max: number, multi = false) => { const t = multi ? para(v, max) : line(v, max); return t && numbersOk(t, facts) && !(d && timingProblem(t, d)) ? t : '' }
+  const review = uuid(j.reviewId)
+  let partner = uuid(j.partnerId)
+  if (partner && d && noteShownPartners(d).has(partner)) partner = null
+  const partnerName = partner && d ? d.partners.find(p => p.id === partner)?.name ?? '' : ''
+  const spotlight = safe(j.spotlightHeadline, WEEKLY_LIMITS.spotlightHeadline)
   return {
     subjects: (Array.isArray(j.subjects) ? j.subjects : []).map(s => safe(s, 70)).map(styleSubject).filter(Boolean).slice(0, 3),
     preheader: safe(j.preheader, 150),
     heroHeadline: safe(j.heroHeadline, WEEKLY_LIMITS.heroHeadline),
     intro: safe(j.intro, WEEKLY_LIMITS.intro, true),
-    spotlightHeadline: safe(j.spotlightHeadline, WEEKLY_LIMITS.spotlightHeadline),
+    spotlightHeadline: !d ? spotlight : partnerName && namesPartner(spotlight, partnerName) ? spotlight : '',
     closing: safe(j.closing, WEEKLY_LIMITS.closing, true),
     reviewId: review && ids.reviews.includes(review) ? review : null,
     partnerId: partner && ids.partners.includes(partner) ? partner : null,
@@ -357,14 +502,21 @@ export function checkWeeklyDraft(raw: unknown, facts: string, ids: { reviews: st
 }
 
 /** What the model is told: the org's own records only. */
-export function weeklyFacts(d: Pick<WeeklyData, 'org' | 'venues' | 'noSession' | 'partners' | 'reviews' | 'registerUrl' | 'today' | 'whyCome'>): string {
+export function weeklyFacts(d: Pick<WeeklyData, 'org' | 'venues' | 'noSession' | 'partners' | 'reviews' | 'registerUrl' | 'today' | 'time' | 'whyCome'>): string {
   const groups = weekendSessions(d)
   const all = groups.flatMap(g => g.lines)
   const on = all.filter(l => l.state === 'on')
-  const out = [`Organisation: ${d.org}`, `Today: ${longDate(d.today)}`, '',
-    `This week's sessions (${on.length} running, ${all.filter(l => l.state === 'off').length} with no session this week, ${all.filter(l => l.state === 'soon').length} coming soon):`]
-  for (const g of groups) out.push(`${g.area}: ${g.lines.map(l => `${l.venue} (${l.state === 'on' ? `${l.dateLabel}${l.time ? `, ${l.time}` : ''}` : l.state === 'off' ? 'no session this week' : 'coming soon'})`).join('; ')}`)
-  out.push('', 'Partners (id: name: description):', ...(d.partners.length ? d.partners.map(p => `- ${p.id}: ${p.name}: ${p.description || '(no description)'}`) : ['- none']))
+  const when = sessionsWhen(d)
+  const soon = comingSoon(d)
+  const shown = noteShownPartners(d)
+  const out = [`Organisation: ${d.org}`, `The email goes out: ${longDate(d.today)}${d.time ? ` at ${d.time}` : ''}`,
+    `Speak of the sessions as "${when}". Never say ${TIMING_WORDS.filter(w => timingProblem(w, d)).map(w => `"${w}"`).join(', ') || 'nothing else'}.`, '',
+    `${sessionsTitle(when)} (${on.length} running, ${all.filter(l => l.state === 'off').length} with no session this week):`]
+  for (const g of groups) out.push(`${g.area}: ${g.lines.map(l => `${l.venue} (${l.state === 'on' ? `${l.dateLabel}${l.time ? `, ${l.time}` : ''}` : 'no session this week'})`).join('; ')}`)
+  if (soon.length) out.push(`Coming soon: ${soon.map(v => v.venue).join('; ')}`)
+  const choosable = d.partners.filter(p => !shown.has(p.id))
+  out.push('', 'Partners you may choose for the spotlight (id: name: description):', ...(choosable.length ? choosable.map(p => `- ${p.id}: ${p.name}: ${p.description || '(no description)'}`) : ['- none']))
+  if (shown.size) out.push('', `Not for the spotlight (already in the email as a note): ${d.partners.filter(p => shown.has(p.id)).map(p => p.name).join('; ')}`)
   out.push('', 'Reviews you may choose one of (id: who: quote). Never copy, change or invent a quote; just give its id:', ...(d.reviews.length ? d.reviews.map(r => `- ${r.id}: ${r.firstName}${r.venue ? `, ${r.venue}` : ''}: "${r.quote}"`) : ['- none']))
   out.push('', 'Why families come (the org’s own words):', ...d.whyCome.map(w => `- ${w}`))
   return out.join('\n')
@@ -384,7 +536,8 @@ export function weeklyPrompt(org: string, facts: string, voice: { tone: string; 
       voice.use.length ? `6. Where it fits, use: ${voice.use.map(w => `"${w}"`).join(', ')}.` : '6. No required phrases.',
       voice.avoid.length ? `7. Never use: ${voice.avoid.map(w => `"${w}"`).join(', ')}.` : '7. No banned phrases.',
       '8. Subjects: three ideas, each short (under 45 characters), in CAPITALS, energetic, in the style "SERVING YOUR COMMUNITY THIS WEEKEND?" or "JOIN THE FAMILY FUN!".',
-      '9. reviewId and partnerId must be ids from the FACTS, or null.',
+      '9. reviewId and partnerId must be ids from the FACTS, or null. The spotlightHeadline must contain the chosen partner\'s full name.',
+      '10. Speak of the sessions only with the time word the FACTS give (for example "this weekend" or "tomorrow"), never one they rule out.',
       '',
       'Reply with JSON only.',
     ].join('\n'),

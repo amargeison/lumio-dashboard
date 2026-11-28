@@ -19,7 +19,7 @@ import { ImagePlus, Trash2, X, Plus, ShieldAlert, Check, CalendarX } from 'lucid
 import { Card, Modal, Pill, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
-import { WEEKLY_LIMITS, nextDate, longDate, type WeeklyContent, type WeeklyData, type WeeklyPhoto } from '@/lib/impact/weekly'
+import { WEEKLY_LIMITS, nextDate, longDate, namesPartner, noteShownPartners, type WeeklyContent, type WeeklyData, type WeeklyPhoto } from '@/lib/impact/weekly'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 9px', fontSize: 11 }
@@ -186,11 +186,12 @@ export function WeeklyEditor({ content, onChange, data }: { content: WeeklyConte
         <div style={{ fontSize: 11, fontWeight: 900, color: '#8A847E', marginBottom: 8 }}>5 · PARTNER SPOTLIGHT</div>
         <select value={content.partnerId ?? ''} onChange={e => set({ partnerId: e.target.value || null })} style={formField}>
           <option value="">No spotlight this week</option>
-          {(data?.partners ?? []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {(data?.partners ?? []).map(p => { const shown = !!data && noteShownPartners(data).has(p.id); return <option key={p.id} value={p.id} disabled={shown}>{p.name}{shown ? ' (already shown as the * note)' : ''}</option> })}
         </select>
         {content.partnerId && <label style={{ display: 'block', marginTop: 8 }}><span style={formLabel}>Spotlight headline</span>
           <input value={content.spotlightHeadline} maxLength={WEEKLY_LIMITS.spotlightHeadline} onChange={e => set({ spotlightHeadline: e.target.value })} style={formField} /></label>}
-        <div style={hint}>The partner’s own description (Partners below) is used as written.</div>
+        {(() => { const p = data?.partners.find(x => x.id === content.partnerId); return p && content.spotlightHeadline && !namesPartner(content.spotlightHeadline, p.name) ? <div style={{ ...hint, color: TP_RED, fontWeight: 700 }}>The headline doesn’t name {p.name}, so the email will use “Partner spotlight: {p.name}”.</div> : null })()}
+        <div style={hint}>The partner’s own description (Partners below) is used as written. The headline must name the partner.</div>
       </Card>
 
       <Card style={{ padding: 14 }}>

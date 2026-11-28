@@ -14,7 +14,21 @@ export const socialSettings = (s: ImpactOrgSettings | null | undefined) => ((s a
 
 export const DEFAULT_OPT_IN = (org: string) => `You’re getting this because you signed up to hear from ${org}.`
 
-export async function loadWeeklyData(service: SupabaseClient, org: { hq_id: string; slug: string; settings: ImpactOrgSettings | null }, today: string, images: 'preview' | 'public', content?: WeeklyContent | null): Promise<WeeklyData> {
+/** The UK date and time of a moment: what "today" and "already started" mean for the email. */
+export function ukClock(at: Date): { today: string; time: string } {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(at).map(p => [p.type, p.value]))
+  return { today: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` }
+}
+
+/** When a newsletter will go out: its scheduled time if that is still ahead (within 60 days), else now. */
+export function sendMoment(v: unknown, now = new Date()): Date {
+  const t = typeof v === 'string' ? Date.parse(v) : NaN
+  return Number.isFinite(t) && t > now.getTime() && t - now.getTime() < 60 * 86_400_000 ? new Date(t) : now
+}
+
+/** `at`: when the email goes out (a UK date alone means the start of that day). */
+export async function loadWeeklyData(service: SupabaseClient, org: { hq_id: string; slug: string; settings: ImpactOrgSettings | null }, at: Date | string, images: 'preview' | 'public', content?: WeeklyContent | null): Promise<WeeklyData> {
+  const { today, time } = typeof at === 'string' ? { today: at, time: undefined } : ukClock(at)
   const hq = org.hq_id
   const s = org.settings ?? {}
   const brand = brandFor(org.slug, s)
@@ -54,6 +68,7 @@ export async function loadWeeklyData(service: SupabaseClient, org: { hq_id: stri
     address: footerAddress(s),
     social: socialSettings(s),
     today,
+    ...(time ? { time } : {}),
     venues: (venues.data ?? []).map(v => ({
       id: v.id as string, name: v.name as string, town: (v.town as string | null) ?? null, postcode: (v.postcode as string | null) ?? null,
       day: (v.session_day as string | null) ?? null, time: (v.session_time as string | null) ?? null, status: (v.status as VenueStatus) ?? 'running',

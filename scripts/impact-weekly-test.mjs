@@ -1,8 +1,9 @@
 // The weekly newsletter and the image pipeline, end to end against a running app, with
 // real sessions. Two throwaway orgs (A and B), a coach of A; everything is deleted at the
 // end, files included. Touches no real org. Email is never sent: run the server with
-//   IMPACT_COMMS_DRY=on
-// then:  BASE=http://localhost:3077 node scripts/impact-weekly-test.mjs
+//   IMPACT_COMMS_DRY=on IMPACT_COMMS_DRY_USAGE='{"daily":99,"monthly":10}' IMPACT_NEWSLETTER_SENDING_OFF=weeklytest-off
+// (one email left today, and one org with sending switched off), then:
+//   BASE=http://localhost:3077 node scripts/impact-weekly-test.mjs
 // With AI=on it also makes one real "Weekly newsletter (full)" AI call (a few pence).
 
 import { createClient } from '@supabase/supabase-js'
@@ -46,9 +47,9 @@ async function user(letter) {
   users.push(u.id)
   return { id: u.id, email, ...(await signIn(email)) }
 }
-async function hq(letter, settings = {}) {
+async function hq(letter, settings = {}, fixedSlug = null) {
   const u = await user(letter)
-  const slug = `${tag}-${letter}`
+  const slug = fixedSlug ?? `${tag}-${letter}`
   await admin.from('sports_profiles').upsert({ id: u.id, sport: 'impact', display_name: slug, portal_slug: slug })
   const o = await admin.from('impact_orgs').insert({ slug, hq_id: u.id, settings: { org: `Org ${letter.toUpperCase()}`, ...settings } })
   if (o.error) throw o.error
@@ -76,10 +77,13 @@ async function main() {
   const { data: staff } = await admin.from('tp_staff').insert({ hq_id: A.id, name: 'Coach C', role: 'coach' }).select('id').single()
   await admin.from('impact_members').insert({ user_id: C.id, hq_id: A.id, role: 'coach', staff_id: staff.id, accepted_at: new Date().toISOString() })
   const { data: partner } = await admin.from('impact_partners').insert({ hq_id: A.id, name: 'Test Partner', url: 'https://partner.example/', description: 'Helps with inclusive sessions.' }).select('id').single()
+  const { data: spot } = await admin.from('impact_partners').insert({ hq_id: A.id, name: 'Spot Partner', url: 'https://spot.example/', description: 'Funds our weekend sessions.' }).select('id').single()
   const { data: vs, error: vErr } = await admin.from('tp_venues').insert([
     { hq_id: A.id, name: 'Alpha Courts', town: 'Leeds', session_day: 'Saturday', session_time: '10am-11am', status: 'running', external_url: 'https://book.example/alpha', inclusive: false, partner_id: null },
     { hq_id: A.id, name: 'Beta Park', town: 'Leeds', session_day: 'Sunday', session_time: '1pm-2pm', status: 'running', partner_id: partner.id, inclusive: true, external_url: null },
     { hq_id: A.id, name: 'Gamma Club', town: 'Oxford', session_day: null, session_time: null, status: 'coming_soon', external_url: null, inclusive: false, partner_id: null },
+    // No day set: always listed (as "no session this week"), so its partner's note is always shown.
+    { hq_id: A.id, name: 'Delta Hall', town: 'York', session_day: null, session_time: null, status: 'running', partner_id: partner.id, inclusive: true, external_url: null },
   ]).select('id, name')
   if (!vs) throw new Error(`venues: ${vErr?.message}`)
   await admin.from('tp_venues').insert({ hq_id: B.id, name: 'B Secret Venue', town: 'York', session_day: 'Saturday', status: 'running' })
@@ -127,14 +131,19 @@ async function main() {
 
   console.log('Weekly newsletter: records, preview, test and send (dry)')
   const wd = await json(await A.api('/api/impact/comms/weekly', { method: 'POST', body: JSON.stringify({ content: { hero: { media: IMG } } }) }))
-  ok('A’s builder data: its venues, partner and review', wd.data?.venues?.length === 3 && wd.data.partners.length === 1 && wd.data.reviews.length === 1)
+  ok('A’s builder data: its venues, partners and review', wd.data?.venues?.length === 4 && wd.data.partners.length === 2 && wd.data.reviews.length === 1)
+  ok('builder data is as of now: UK date and time', /^\d{4}-\d{2}-\d{2}$/.test(wd.data?.today ?? '') && /^\d{2}:\d{2}$/.test(wd.data?.time ?? ''))
+  ok('builder says A may send to families', wd.sending === true)
+  const later = new Date(Date.now() + 3 * 86_400_000)
+  const wdLater = await json(await A.api('/api/impact/comms/weekly', { method: 'POST', body: JSON.stringify({ content: {}, sendAt: later.toISOString() }) }))
+  ok('scheduled: the builder works it out for the send time', wdLater.data?.today === new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(later))
   ok('builder data never includes B’s venues', !JSON.stringify(wd).includes('B Secret Venue'))
   ok('builder gets a preview link for the hero photo', !!wd.data?.images?.[IMG]?.url?.startsWith(`/api/impact/media/${IMG}?`))
   const wdB = await json(await B.api('/api/impact/comms/weekly', { method: 'POST', body: JSON.stringify({ content: { hero: { media: IMG } } }) }))
   ok('B naming A’s photo gets nothing', !wdB.data?.images?.[IMG] && !JSON.stringify(wdB).includes('Alpha Courts'))
   ok('a coach can’t load it', (await C.api('/api/impact/comms/weekly', { method: 'POST', body: '{}' })).status === 403)
 
-  const content = { hero: { media: IMG }, heroHeadline: 'Your community. Your court.', intro: 'Come and play.', highlights: [{ media: IMG }], reviewId: review.id, partnerId: partner.id, spotlightHeadline: 'Our partner', closing: 'See you there!', subjects: [] }
+  const content = { hero: { media: IMG }, heroHeadline: 'Your community. Your court.', intro: 'Come and play.', highlights: [{ media: IMG }], reviewId: review.id, partnerId: spot.id, spotlightHeadline: 'Meet Spot Partner', closing: 'See you there!', subjects: [] }
   const { data: camp, error: cErr } = await A.db.from('impact_campaigns').insert({ hq_id: A.id, kind: 'newsletter', name: 'Weekly', subject: 'JOIN THE FAMILY FUN! 🎾', preheader: 'Free family tennis', layout: 'weekly', content, sections: [], audience: { kind: 'all', id: null }, channels: ['email'], status: 'draft' }).select('id').single()
   ok('HQ saves a weekly draft', !cErr && !!camp?.id, cErr?.message)
   ok('B can’t read it', ((await B.db.from('impact_campaigns').select('id').eq('id', camp.id)).data ?? []).length === 0)
@@ -154,6 +163,68 @@ async function main() {
   const { data: bad } = await A.db.from('impact_campaigns').insert({ hq_id: A.id, kind: 'newsletter', name: 'Bad', subject: 'X', layout: 'weekly', content: { intro: '' }, sections: [], audience: { kind: 'all', id: null }, channels: ['email'], status: 'draft' }).select('id').single()
   const br = await A.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'test', id: bad.id }) })
   ok('a weekly newsletter with no intro is refused', br.status === 400 && /intro/.test((await json(br)).error ?? ''))
+
+  console.log('Words that don’t fit the send time; spotlight already shown as the note')
+  const uk = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]))
+  const wrong = uk.weekday === 'Sunday' && +uk.hour >= 17 ? 'this weekend' : 'next weekend'
+  const mk = async (o) => (await A.db.from('impact_campaigns').insert({ hq_id: A.id, kind: 'newsletter', name: 'Check', subject: 'FUN 🎾', layout: 'weekly', content: { ...content, ...o }, sections: [], audience: { kind: 'all', id: null }, channels: ['email'], status: 'draft' }).select('id').single()).data
+  const timing = await mk({ intro: `Free family tennis ${wrong}!` })
+  r = await A.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'test', id: timing.id }) })
+  let e = (await json(r)).error ?? ''
+  ok(`an intro saying “${wrong}” now is refused, with why`, r.status === 400 && e.includes(`The intro says “${wrong}”`), e)
+  const dup = await mk({ partnerId: partner.id, spotlightHeadline: 'Meet Test Partner' })
+  r = await A.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'send', id: dup.id }) })
+  e = (await json(r)).error ?? ''
+  ok('a spotlight on the partner already shown as the * note is refused', r.status === 400 && /already shown as the \* note/.test(e), e)
+  ok('…and stays a draft', (await admin.from('impact_campaigns').select('status').eq('id', dup.id).single()).data.status === 'draft')
+
+  console.log('Email allowance (simulated: 1 email left today) and the sending switch')
+  const st = await json(await A.api('/api/impact/settings/status'))
+  ok('Integrations shows the account’s allowance', st.allowance?.daily?.used === 99 && st.allowance.daily.limit === 100 && st.allowance.monthly.limit === 3000, JSON.stringify(st.allowance))
+  ok('Integrations says A may send', st.newsletterSending === true)
+  const E = await hq('e', { newsletter: { registerUrl: 'https://example.org/register' } })
+  await admin.from('tp_families').insert([1, 2].map(n => ({ hq_id: E.id, guardian_name: `E${n} ${tag}`, email: `e${n}-${tag}@lumio.test`, consent_data: true, consent_at: new Date().toISOString(), opt_in_email: true })))
+  const au = await json(await E.api('/api/impact/comms/audience', { method: 'POST', body: JSON.stringify({ audience: { kind: 'all', id: null } }) }))
+  ok('the wizard knows how many emails are left', au.reachable === 2 && au.emailsLeft === 1 && au.sending === true, JSON.stringify({ r: au.reachable, l: au.emailsLeft, s: au.sending }))
+  const { data: big } = await E.db.from('impact_campaigns').insert({ hq_id: E.id, kind: 'newsletter', name: 'Big', subject: 'FUN 🎾', layout: 'weekly', content: { intro: 'Come and play.' }, sections: [], audience: { kind: 'all', id: null }, channels: ['email'], status: 'draft' }).select('id').single()
+  r = await E.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'send', id: big.id }) })
+  e = (await json(r)).error ?? ''
+  ok('2 families with 1 email left: refused whole, with a clear message', r.status === 429 && e.startsWith('Not sent: this newsletter would go to 2 families, but the email account has 1 of today’s 100 emails left') && e.includes('Nothing was sent'), e)
+  ok('…nothing queued or sent, still a draft', (await admin.from('impact_campaign_recipients').select('id').eq('campaign_id', big.id)).data.length === 0 && (await admin.from('impact_campaigns').select('status').eq('id', big.id).single()).data.status === 'draft')
+  r = await E.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'test', id: big.id }) })
+  ok('a test (1 email) still fits', r.status === 200, JSON.stringify(await json(r)))
+
+  const D = await hq('d', { newsletter: { registerUrl: 'https://example.org/register' } }, 'weeklytest-off')
+  await admin.from('tp_families').insert({ hq_id: D.id, guardian_name: `D ${tag}`, email: `d-${tag}@lumio.test`, consent_data: true, consent_at: new Date().toISOString(), opt_in_email: true })
+  const { data: dc } = await D.db.from('impact_campaigns').insert({ hq_id: D.id, kind: 'newsletter', name: 'Off', subject: 'FUN 🎾', layout: 'weekly', content: { intro: 'Come and play.' }, sections: [], audience: { kind: 'all', id: null }, channels: ['email'], status: 'draft' }).select('id').single()
+  r = await D.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'test', id: dc.id }) })
+  ok('sending switched off: the HQ can still send itself a test', r.status === 200, JSON.stringify(await json(r)))
+  r = await D.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'send', id: dc.id }) })
+  e = (await json(r)).error ?? ''
+  ok('…but Send now is refused, with why', r.status === 403 && /switched off for this organisation/.test(e), e)
+  ok('…nothing queued, still a draft', (await admin.from('impact_campaign_recipients').select('id').eq('campaign_id', dc.id)).data.length === 0 && (await admin.from('impact_campaigns').select('status').eq('id', dc.id).single()).data.status === 'draft')
+  ok('…the builder, wizard and Integrations all say so', (await json(await D.api('/api/impact/comms/weekly', { method: 'POST', body: '{}' }))).sending === false
+    && (await json(await D.api('/api/impact/comms/audience', { method: 'POST', body: JSON.stringify({ audience: { kind: 'all', id: null } }) }))).sending === false
+    && (await json(await D.api('/api/impact/settings/status'))).newsletterSending === false)
+  // The switch can't be flipped from the portal: it isn't in the org's settings at all.
+  await D.db.from('impact_orgs').update({ settings: { newsletter: { registerUrl: 'https://example.org/register' }, sending: true, newsletterSending: true } }).eq('hq_id', D.id)
+  r = await D.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'send', id: dc.id }) })
+  ok('…and writing settings from the browser doesn’t switch it on', r.status === 403)
+
+  // The scheduler's send path (continueSend), called directly with the same rules (never the live cron route).
+  process.env.IMPACT_COMMS_DRY = 'on'
+  process.env.IMPACT_NEWSLETTER_SENDING_OFF = 'weeklytest-off'
+  process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":99,"monthly":10}'
+  await import('../tests/impact/brackenmoor.mjs')
+  const CS = await import('../src/lib/impact/comms-server.ts')
+  const orgOf = async h => (await admin.from('impact_orgs').select('hq_id, slug, settings').eq('hq_id', h).single()).data
+  let claimed = await CS.claimCampaign(admin, D.id, dc.id, ['draft'])
+  let res = await CS.continueSend(admin, await orgOf(D.id), claimed)
+  ok('scheduler path: switched-off org refused, nothing sent', res.sent === 0 && /switched off/.test(res.error ?? '') && (await admin.from('impact_campaign_recipients').select('id').eq('campaign_id', dc.id)).data.length === 0, JSON.stringify(res))
+  claimed = await CS.claimCampaign(admin, E.id, big.id, ['draft'])
+  res = await CS.continueSend(admin, await orgOf(E.id), claimed)
+  ok('scheduler path: over the allowance refused whole, nothing queued', res.sent === 0 && /^Not sent: this newsletter would go to 2 families/.test(res.error ?? '') && (await admin.from('impact_campaign_recipients').select('id').eq('campaign_id', big.id)).data.length === 0, JSON.stringify(res))
+  ok('…the newsletter shows why', /^Not sent/.test((await admin.from('impact_campaigns').select('error').eq('id', big.id).single()).data.error ?? ''))
 
   if (process.env.AI === 'on') {
     console.log('AI: Weekly newsletter (full)')
@@ -193,7 +264,7 @@ finally {
     await admin.from('sports_profiles').delete().eq('id', h)
   }
   for (const u of users) await admin.auth.admin.deleteUser(u)
-  const left = (await admin.from('impact_orgs').select('slug').like('slug', `${tag}%`)).data?.length ?? 0
+  const left = ((await admin.from('impact_orgs').select('slug').like('slug', `${tag}%`)).data?.length ?? 0) + ((await admin.from('impact_orgs').select('slug').eq('slug', 'weeklytest-off')).data?.length ?? 0)
   console.log(`\nCleaned up (${left} test orgs left).`)
   console.log(`${pass} passed, ${fail} failed`)
   process.exit(fail ? 1 : 0)

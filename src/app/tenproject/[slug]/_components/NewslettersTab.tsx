@@ -100,18 +100,21 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
   const [layout, setLayout] = useState<'weekly' | 'sections'>(initial ? (initial.layout === 'weekly' ? 'weekly' : 'sections') : 'weekly')
   const [weekly, setWeekly] = useState<WeeklyContent>(() => (initial?.layout === 'weekly' ? cleanWeekly(initial.content) : emptyWeekly()))
   const [weeklyData, setWeeklyData] = useState<WeeklyData | null>(null)
+  const [sendGate, setSendGate] = useState<{ sending: boolean; left: number | null; why: string | null }>({ sending: true, left: null, why: null })
   const [weeklyErr, setWeeklyErr] = useState<string | null>(null)
   const [previewVenue, setPreviewVenue] = useState('')
+  const sendAtIso = useMemo(() => { const t = scheduleAt ? new Date(scheduleAt).getTime() : NaN; return Number.isFinite(t) && t > Date.now() ? new Date(t).toISOString() : null }, [scheduleAt])
   const [dataTick, setDataTick] = useState(0)
   const mediaKey = weeklyMediaIds(weekly).join(',')
   useEffect(() => {
     if (layout !== 'weekly') return
     let stop = false
-    impactFetch('/api/impact/comms/weekly', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: weekly }) })
+    // As of when it will go out: the time it's scheduled for, else now.
+    impactFetch('/api/impact/comms/weekly', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: weekly, sendAt: sendAtIso }) })
       .then(async r => { const j = await r.json().catch(() => ({})); if (stop) return; if (r.ok && j.data) { setWeeklyData(weeklyDataFromJson(j.data)); setWeeklyErr(null) } else setWeeklyErr(j.error ?? 'Your sessions couldn’t be loaded.') })
       .catch(() => { if (!stop) setWeeklyErr('Your sessions couldn’t be loaded.') })
     return () => { stop = true }
-  }, [layout, mediaKey, dataTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layout, mediaKey, dataTick, sendAtIso]) // eslint-disable-line react-hooks/exhaustive-deps
   const refreshWeekly = () => setDataTick(t => t + 1)
 
   // The reachable count, refreshed whenever the audience changes.
@@ -119,7 +122,7 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
     if (NEEDS_ID.includes(audience.kind) && !audience.id) { setReach(null); return }
     let stop = false
     impactFetch('/api/impact/comms/audience', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audience }) })
-      .then(async r => { const j = await r.json(); if (stop) return; if (r.ok) { setReach({ line: j.line, reachable: j.reachable, total: j.total }); setLists({ schools: j.schools ?? [], venues: j.venues ?? [] }) } else setReach({ line: j.error ?? 'Couldn’t count this audience.', reachable: 0, total: 0 }) })
+      .then(async r => { const j = await r.json(); if (stop) return; if (r.ok) { setReach({ line: j.line, reachable: j.reachable, total: j.total }); setSendGate({ sending: j.sending !== false, left: typeof j.emailsLeft === 'number' ? j.emailsLeft : null, why: j.allowanceError ?? null }); setLists({ schools: j.schools ?? [], venues: j.venues ?? [] }) } else setReach({ line: j.error ?? 'Couldn’t count this audience.', reachable: 0, total: 0 }) })
       .catch(() => { if (!stop) setReach(null) })
     return () => { stop = true }
   }, [audience])
@@ -130,7 +133,12 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
     ? (weeklyData ? renderWeekly(subject || '(no subject)', preheader, cleanWeekly(weekly), weeklyData, { venueId: previewVenue || null, unsubscribeUrl: null }).html : '<p style="font-family:Arial;padding:20px;color:#666">Loading your sessions…</p>')
     : renderNewsletter({ subject: subject || '(no subject)', preheader, sections: clean }, footer, null).html,
   [layout, weekly, weeklyData, previewVenue, subject, preheader, clean, footer.org, footer.address]) // eslint-disable-line react-hooks/exhaustive-deps
-  const problem = layout === 'weekly' ? (weeklyData ? weeklyProblem(subject, cleanWeekly(weekly), weeklyData) : 'Loading your sessions…') : draftProblem({ subject, sections: clean })
+  const problem = layout === 'weekly' ? (weeklyData ? weeklyProblem(subject, cleanWeekly(weekly), weeklyData, preheader) : 'Loading your sessions…') : draftProblem({ subject, sections: clean })
+  // Sending to families (not tests): switched on for this org, and within the email allowance.
+  const sendBlock = !sendGate.sending ? 'Sending to families is switched off for your organisation for now. You can build newsletters and send yourself tests; Lumio will switch sending on when you move over from your old mailing tool.'
+    : sendGate.why ? `${sendGate.why} Newsletters won’t send until it can be checked.`
+    : sendGate.left !== null && reach && reach.reachable > sendGate.left ? `This would go to ${reach.reachable} families, but the email account has ${sendGate.left} emails left today or this month (shared with Lumio’s other services). Choose a smaller audience or wait for the allowance to reset. Nothing will be sent part-way.`
+    : null
   const q = quietHours(settings.messaging)
 
   const flash = (ok: boolean, text: string) => setNote({ ok, text })
@@ -160,7 +168,7 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
     flash(true, 'Drafted from your facts. Read it through — nothing is sent until you press Send.')
   })
   const aiWeekly = () => run('ai', async () => {
-    const d = await draftWeekly()
+    const d = await draftWeekly(sendAtIso)
     setWeekly(w => ({ ...w,
       heroHeadline: d.heroHeadline || w.heroHeadline, intro: d.intro || w.intro, closing: d.closing || w.closing,
       spotlightHeadline: d.spotlightHeadline || w.spotlightHeadline, partnerId: d.partnerId ?? w.partnerId, reviewId: d.reviewId ?? w.reviewId,
@@ -322,12 +330,13 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
             <button onClick={test} disabled={!!busy || !!problem} style={{ ...buttonSecondary, justifyContent: 'center', opacity: busy || problem ? 0.6 : 1 }}><FlaskConical size={13} /> {busy === 'test' ? 'Sending a test…' : 'Send me a test'}</button>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <label style={{ flex: 1, minWidth: 180 }}><span style={formLabel}>Schedule for</span><input type="datetime-local" value={scheduleAt} onChange={e => setScheduleAt(e.target.value)} style={formField} /></label>
-              <button onClick={schedule} disabled={!!busy || !!problem || !reach?.reachable} style={{ ...buttonSecondary, opacity: busy || problem || !reach?.reachable ? 0.6 : 1 }}><Clock size={13} /> {status === 'scheduled' ? 'Reschedule' : 'Schedule'}</button>
+              <button onClick={schedule} disabled={!!busy || !!problem || !!sendBlock || !reach?.reachable} style={{ ...buttonSecondary, opacity: busy || problem || sendBlock || !reach?.reachable ? 0.6 : 1 }}><Clock size={13} /> {status === 'scheduled' ? 'Reschedule' : 'Schedule'}</button>
               {status === 'scheduled' && <button onClick={unschedule} disabled={!!busy} style={buttonSecondary}>Unschedule</button>}
             </div>
-            <div style={{ fontSize: 11, color: '#8A847E' }}>Scheduled sends wait for your quiet hours ({q.start}–{q.end}) to end.</div>
+            <div style={{ fontSize: 11, color: '#8A847E' }}>Scheduled sends wait for your quiet hours ({q.start}–{q.end}) to end.{layout === 'weekly' ? ' The sessions and the words are checked again for the moment it goes out.' : ''}</div>
+            {sendBlock && <div role="note" style={{ fontSize: 12, color: TP_DARK, fontWeight: 700, background: '#F7F5F2', borderRadius: 8, padding: '8px 10px' }}>{sendBlock}</div>}
             {!confirmSend
-              ? <button onClick={() => setConfirmSend(true)} disabled={!!busy || !!problem || !reach?.reachable} style={{ ...buttonPrimary, justifyContent: 'center', opacity: busy || problem || !reach?.reachable ? 0.6 : 1 }}><Send size={14} /> Send now</button>
+              ? <button onClick={() => setConfirmSend(true)} disabled={!!busy || !!problem || !!sendBlock || !reach?.reachable} style={{ ...buttonPrimary, justifyContent: 'center', opacity: busy || problem || sendBlock || !reach?.reachable ? 0.6 : 1 }}><Send size={14} /> Send now</button>
               : <div style={{ background: '#FDF3F3', borderRadius: 10, padding: 10 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 800, color: TP_DARK, marginBottom: 8 }}>Send “{subject}” to {reach?.reachable ?? 0} {reach?.reachable === 1 ? 'family' : 'families'} now? This can’t be undone.</div>
                   <div style={{ display: 'flex', gap: 6 }}>

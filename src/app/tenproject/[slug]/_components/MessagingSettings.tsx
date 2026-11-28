@@ -21,7 +21,12 @@ export interface SettingsStatus {
   meta: { state: LineState; detail: string; lastUsedAt: string | null }
   replyTo: string
   erase: boolean
+  /** The whole Resend account's allowance (shared with Lumio's other services), or why it couldn't be read. */
+  allowance: { daily: AllowanceLine; monthly: AllowanceLine; simulated?: boolean } | { error: string }
+  /** False while this org may only send itself tests (until it moves from its old mailing tool). */
+  newsletterSending: boolean
 }
+export interface AllowanceLine { used: number; limit: number | null; resetsAt: string | null }
 
 /** What's connected, for Messaging and Integrations. */
 export function useSettingsStatus(): { status: SettingsStatus | null; error: string; reload: () => void } {

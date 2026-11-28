@@ -20,7 +20,7 @@ import MembersCard from './MembersCard'
 import ImportCard from './ImportCard'
 import ImportHistoryCard from './ImportHistoryCard'
 import WelcomePackSettings from './WelcomePackSettings'
-import { MessagingSettings, STATE_PILL, useSettingsStatus } from './MessagingSettings'
+import { MessagingSettings, STATE_PILL, useSettingsStatus, type AllowanceLine, type SettingsStatus } from './MessagingSettings'
 import { aiFeatureOn, privacyUrlOf, type ImpactOrgSettings } from '@/lib/impact/org'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 import { orgTerms, termDatesProblem } from '@/lib/impact/term'
@@ -463,6 +463,36 @@ function IntegrationLine({ name, state, children }: { name: string; state?: keyo
   )
 }
 
+function AllowanceBar({ label, line }: { label: string; line: AllowanceLine }) {
+  const pct = line.limit ? Math.min(100, Math.round((line.used / Math.max(1, line.limit)) * 100)) : 0
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+        <span style={{ color: '#8A847E', fontWeight: 700 }}>{label}</span>
+        <span style={{ fontWeight: 800, color: TP_DARK }}>{line.limit === null ? `${line.used.toLocaleString('en-GB')} sent (no limit)` : `${line.used.toLocaleString('en-GB')} of ${line.limit.toLocaleString('en-GB')}`}</span>
+      </div>
+      {line.limit !== null && <div style={{ height: 8, background: '#F0EBE5', borderRadius: 99, marginTop: 5, overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? TP_RED : TP_DARK }} /></div>}
+    </div>
+  )
+}
+
+/** The whole Resend account's daily and monthly allowance: shared, so other services' emails count too. */
+function EmailAllowance({ status }: { status: SettingsStatus | null }) {
+  const a = status?.allowance
+  const state: keyof typeof STATE_PILL | undefined = !a ? undefined : 'error' in a ? 'attention'
+    : [a.daily, a.monthly].some(l => l.limit !== null && l.used >= l.limit) ? 'attention' : 'connected'
+  return (
+    <IntegrationLine name="Email allowance (whole Resend account)" state={state}>
+      {!a ? null : 'error' in a ? <>{a.error} Newsletters won’t send until it can be checked.</> : <>
+        Every email on Lumio’s Resend account counts: Coach, Impact and Lumio’s other services, sent and received. A newsletter that would go over what’s left isn’t sent at all; you’ll see why.
+        <AllowanceBar label="Today" line={a.daily} />
+        <AllowanceBar label="This month" line={a.monthly} />
+        {status && !status.newsletterSending && <div style={{ marginTop: 8, fontWeight: 700, color: TP_DARK }}>Sending newsletters to families is switched off for your organisation for now. Tests to you still work.</div>}
+      </>}
+    </IntegrationLine>
+  )
+}
+
 function IntegrationsSection() {
   const { status, error } = useSettingsStatus()
   const { org } = useImpact()
@@ -481,6 +511,7 @@ function IntegrationsSection() {
       <SectionTitle sub="The services your portal really uses, and whether each one is working"><Plug size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Integrations</SectionTitle>
       {error && <div role="alert" style={{ fontSize: 12, color: TP_RED }}>{error}</div>}
       <IntegrationLine name="Email (Resend)" state={status?.email.state}>{status ? <>{status.email.sender ? `Sending as ${status.email.sender}. ` : ''}{status.email.detail}</> : null}</IntegrationLine>
+      <EmailAllowance status={status} />
       <IntegrationLine name="Meta lead ads (via Zapier or Make)" state={status?.meta.state}>
         {status?.meta.detail}{hook?.lastUsedAt ? ` Last lead ${when(hook.lastUsedAt)}.` : ''}
         {hook?.url && <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, background: '#F7F5F2', borderRadius: 7, padding: '6px 8px', marginTop: 6, overflowWrap: 'anywhere' }}>{hook.url}</div>}

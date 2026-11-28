@@ -27,7 +27,7 @@ import { dailyCapPence, featureOf } from '@/lib/impact/ai-cost'
 import { ANGLES, buildNewsletterPrompt, parseDraft, type AngleId, type DraftTarget } from '@/lib/impact/ai-prompt'
 import { brandVoice } from '@/lib/impact/comms-settings'
 import { newsletterFacts, ukToday } from '@/lib/impact/comms-server'
-import { loadWeeklyData } from '@/lib/impact/weekly-server'
+import { loadWeeklyData, sendMoment } from '@/lib/impact/weekly-server'
 import { checkWeeklyDraft, weeklyFacts, weeklyPrompt } from '@/lib/impact/weekly'
 import { brandFor, type ImpactOrgSettings } from '@/lib/impact/org'
 import { cleanSections } from '@/lib/impact/newsletter'
@@ -84,7 +84,8 @@ export async function POST(req: NextRequest) {
     // and one partner by id. Sessions, quotes and partner descriptions come from records.
     if (feature === 'newsletter' && raw.angle === 'weekly_full') {
       const brand = brandFor(org.slug as string, settings)
-      const data = await loadWeeklyData(service, { hq_id: hqId, slug: org.slug as string, settings }, ukToday(), 'preview')
+      // Written for the moment it goes out: its scheduled time, or now.
+      const data = await loadWeeklyData(service, { hq_id: hqId, slug: org.slug as string, settings }, sendMoment(raw.sendAt), 'preview')
       const facts = weeklyFacts(data)
       const prompt = weeklyPrompt(brand.org, facts, brandVoice(settings.messaging, brand.tagline ?? ''))
       const { ok, data: reply } = await callModel({ model: MODEL, max_tokens: 1000, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] })
@@ -96,7 +97,7 @@ export async function POST(req: NextRequest) {
       let parsed: unknown = null
       try { parsed = m ? JSON.parse(m[0]) : null } catch { parsed = null }
       if (!parsed) return NextResponse.json({ error: 'The AI’s draft couldn’t be read. Please try again.' }, { status: 502 })
-      const weekly = checkWeeklyDraft(parsed, facts, { reviews: data.reviews.map(r => r.id), partners: data.partners.map(p => p.id) })
+      const weekly = checkWeeklyDraft(parsed, facts, { reviews: data.reviews.map(r => r.id), partners: data.partners.map(p => p.id) }, data)
       return NextResponse.json({ weekly })
     }
 
