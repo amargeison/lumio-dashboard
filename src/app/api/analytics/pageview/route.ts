@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { clientIp } from '@/lib/rate-limit'
 import { createClient } from '@supabase/supabase-js'
 import { createHash } from 'node:crypto'
 
@@ -135,8 +136,7 @@ export async function POST(req: NextRequest) {
   if (!path) return new NextResponse(null, { status: 400 })
 
   const userAgent = req.headers.get('user-agent') || ''
-  const xff = req.headers.get('x-forwarded-for') || ''
-  const ip = xff.split(',')[0].trim() || req.headers.get('x-real-ip') || 'unknown'
+  const ip = clientIp(req.headers)
 
   const session_hash = hashSession(ip, userAgent)
   if (!rateOk(session_hash)) {
