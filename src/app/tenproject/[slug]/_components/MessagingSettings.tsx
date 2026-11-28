@@ -25,6 +25,8 @@ export interface SettingsStatus {
   allowance: { daily: AllowanceLine; monthly: AllowanceLine; simulated?: boolean } | { error: string }
   /** False while this org may only send itself tests (until it moves from its old mailing tool). */
   newsletterSending: boolean
+  /** Kept back from newsletters and automations for sign-in codes and other essential emails. */
+  reserve: { daily: number; monthly: number }
 }
 export interface AllowanceLine { used: number; limit: number | null; resetsAt: string | null }
 

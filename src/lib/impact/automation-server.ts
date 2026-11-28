@@ -7,10 +7,14 @@
 // day — mean a step can't go twice and a family can't get two in a day, even if two
 // runs overlapped. Only then is the email sent, logged in impact_messages (so it shows
 // in the family's thread and app), and the claim marked sent or failed.
+//
+// Before any of that, the run's emails must fit what the Resend account has left for bulk
+// email (after the reserve kept for sign-in codes and other essential emails). If they
+// don't, none are sent: the run is held, logged, and tried again after the daily reset.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { selectAutomations, type AutomationKind, type AutomationRow, type AutomationWorld, type Selection } from './automations'
-import { FAMILY_COLS, mailerFor, ukToday, type OrgRow } from './comms-server'
+import { FAMILY_COLS, automationHold, mailerFor, ukToday, type OrgRow } from './comms-server'
 import { addDays, ukClock } from './comms-settings'
 import { brandFor } from './org'
 import type { AudienceFamily } from './audiences'
@@ -59,20 +63,29 @@ export async function previewAutomations(db: SupabaseClient, hqId: string, orgNa
 }
 
 /** The scheduler's step for one org. dry → what would happen, nothing written or sent. */
-export async function runAutomations(service: SupabaseClient, org: OrgRow, opts: { dry: boolean; max?: number }): Promise<{ sent: number; failed: number; skipped: number; waiting: number; would?: { kind: string; step: string; family: string }[]; error?: string }> {
+export async function runAutomations(service: SupabaseClient, org: OrgRow, opts: { dry: boolean; max?: number }): Promise<{ sent: number; failed: number; skipped: number; waiting: number; would?: { kind: string; step: string; family: string }[]; error?: string; held?: { reason: string; until: string | null } }> {
   const rows = (await loadAutomations(service, org.hq_id)).filter(a => a.enabled)
   if (!rows.length) return { sent: 0, failed: 0, skipped: 0, waiting: 0 }
   const brand = brandFor(org.slug, org.settings)
   const world = await loadWorld(service, org.hq_id, brand.org)
   const sel = selectAutomations(rows, world)
   const max = opts.max ?? 300
-  if (opts.dry) return { sent: 0, failed: 0, skipped: sel.skipped.length, waiting: sel.waiting.length, would: sel.send.slice(0, max).map(c => ({ kind: c.kind, step: c.step, family: c.familyId })) }
+  if (opts.dry) {
+    const wouldHold = await automationHold(org.hq_id, Math.min(sel.send.length, max), { dry: true })
+    return { sent: 0, failed: 0, skipped: sel.skipped.length, waiting: sel.waiting.length, would: sel.send.slice(0, max).map(c => ({ kind: c.kind, step: c.step, family: c.familyId })), ...(wouldHold ? { held: wouldHold } : {}) }
+  }
 
   // Skips are recorded so they aren't re-checked every five minutes; they don't use the day.
   for (const s of sel.skipped) {
     await service.from('impact_automation_sends').insert({ hq_id: org.hq_id, automation_id: s.automationId, family_id: s.familyId, step: s.step, send_date: world.today, status: 'skipped', detail: s.reason })
   }
   if (!sel.send.length) return { sent: 0, failed: 0, skipped: sel.skipped.length, waiting: sel.waiting.length }
+  // The whole run fits the allowance (after the reserve), or none of it goes today.
+  const held = await automationHold(org.hq_id, Math.min(sel.send.length, max))
+  if (held) {
+    console.log('[impact/automations] held', JSON.stringify({ org: org.slug, due: Math.min(sel.send.length, max), until: held.until }))
+    return { sent: 0, failed: 0, skipped: sel.skipped.length, waiting: sel.waiting.length + sel.send.length, held }
+  }
   const mailer = await mailerFor(org)
   if ('error' in mailer) return { sent: 0, failed: 0, skipped: sel.skipped.length, waiting: sel.waiting.length + sel.send.length, error: mailer.error }
   const fams = new Map(world.families.map(f => [f.id, f]))

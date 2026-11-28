@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { impactHq } from '@/lib/impact/import-auth'
 import { AUDIENCE_LABELS, HIDDEN_AUDIENCES, NEEDS_ID, audienceMembers, audienceName, parseAudience, reachability, reachLine, skipReason, type Audience, type AudienceKind } from '@/lib/impact/audiences'
 import { loadAudienceData, sendingAllowed, ukToday } from '@/lib/impact/comms-server'
-import { allowanceLeft, emailAllowance } from '@/lib/impact/email-quota'
+import { bulkLeft, emailAllowance } from '@/lib/impact/email-quota'
 import { serviceDb } from '@/lib/impact/invite-send'
 import type { CommsChannel } from '@/lib/impact/comms-rules'
 
@@ -13,7 +13,8 @@ export const runtime = 'nodejs'
 // Audiences tab. Runs as the HQ's own session, so RLS applies on top of the hq_id
 // filters. Names only — no addresses go back to the browser. For one audience it also
 // says whether this org may send to families and how many emails the Resend account
-// has left (the smaller of today's and this month's; null when there's no limit).
+// has left for newsletters (the smaller of today's and this month's, after the reserve kept
+// for sign-in codes and other essential emails; null when there's no limit).
 //
 //   { audience: { kind, id? }, channel? }  → that audience: counts, the line, and who
 //   { all: true, channel? }                → every audience (each school and venue too): counts
@@ -46,7 +47,7 @@ export async function POST(req: NextRequest) {
   const members = audienceMembers(a, data, today)
   const { data: org } = await serviceDb().from('impact_orgs').select('slug').eq('hq_id', hqId).maybeSingle()
   const allowance = channel === 'email' ? await emailAllowance() : null
-  const left = allowance && !('error' in allowance) ? Math.min(allowanceLeft(allowance.daily), allowanceLeft(allowance.monthly)) : null
+  const left = allowance && !('error' in allowance) ? bulkLeft(allowance) : null
   return NextResponse.json({
     ...summary(a),
     sending: org ? sendingAllowed(org.slug as string) : false,

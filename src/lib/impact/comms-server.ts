@@ -26,7 +26,7 @@ import { loadWeeklyData } from './weekly-server'
 import { brandFor, type ImpactOrgSettings } from './org'
 import { addDays } from './comms-settings'
 import type { NewsletterFacts } from './ai-prompt'
-import { allowanceProblem, emailAllowance } from './email-quota'
+import { allowanceBlock, allowanceProblem, emailAllowance, RESERVE } from './email-quota'
 
 export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
@@ -42,6 +42,34 @@ export async function allowanceCheck(count: number): Promise<string | null> {
   if ('error' in a) return `Not sent: ${a.error} Nothing was sent; try again in a few minutes.`
   return allowanceProblem(a, count)
 }
+
+/**
+ * Automations: may a run of `count` emails go now? Null if so; otherwise why not, and
+ * until when it waits. Over the allowance (after the reserve), the whole run is held
+ * until the next daily reset, then tried again: never a partial batch. Held state is
+ * kept in this process; a restart just checks again.
+ */
+const automationHolds = new Map<string, { until: number; reason: string }>()
+export async function automationHold(hqId: string, count: number, opts: { dry?: boolean; now?: number } = {}): Promise<{ reason: string; until: string | null } | null> {
+  if (!count) return null
+  if (commsDry() && !process.env.IMPACT_COMMS_DRY_USAGE) return null
+  const now = opts.now ?? Date.now()
+  const held = automationHolds.get(hqId)
+  if (held && held.until > now) return { reason: held.reason, until: new Date(held.until).toISOString() }
+  const a = await emailAllowance(true)
+  if ('error' in a) return { reason: `${a.error} Automations wait until it can be checked.`, until: null }
+  const b = allowanceBlock(a, count)
+  if (!b) { automationHolds.delete(hqId); return null }
+  const fits = b.limit - b.reserve
+  const reason = `Held: ${count} automation ${count === 1 ? 'email' : 'emails'} due, but only ${b.left} of ${b.period === 'daily' ? 'today’s' : 'this month’s'} allowance is left for bulk email (the last ${b.reserve} are kept for sign-in codes and other essential emails). None were sent; they’ll be tried again tomorrow.`
+    + (count > fits ? ` This run is bigger than a whole ${b.period === 'daily' ? 'day’s' : 'month’s'} allowance for bulk email (${fits}), so it can’t go until fewer are due.` : '')
+  // Retry after Resend's next daily reset (just before midnight UTC); never sooner than an hour.
+  const daily = Date.parse(a.daily.resetsAt ?? '')
+  const until = Math.max(now + 3_600_000, Number.isFinite(daily) ? daily + 1000 : now + 86_400_000)
+  if (!opts.dry) automationHolds.set(hqId, { until, reason })
+  return { reason, until: new Date(until).toISOString() }
+}
+export const BULK_RESERVE = RESERVE
 
 /** Before "Send now" claims a newsletter: how many emails it would send, or why it can't go. Changes nothing. */
 export async function sendPreflight(service: SupabaseClient, org: OrgRow, audience: unknown): Promise<{ count: number } | { error: string }> {
