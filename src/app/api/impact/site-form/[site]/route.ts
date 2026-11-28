@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { clientIp, rateLimit } from '@/lib/rate-limit'
-import { parseSiteForm, siteFormBot, siteFormConfig, siteFormEmail, siteFormFailed, type SiteFormConfig } from '@/lib/impact/site-form'
+import { parseSiteForm, siteFormBot, siteFormEmail, siteFormFailed, type SiteFormConfig } from '@/lib/impact/site-form'
+import { siteFormConfigFor } from '@/lib/impact/site-server'
+import { serviceDb } from '@/lib/impact/invite-send'
 
 export const runtime = 'nodejs'
 
 // POST /api/impact/site-form/<site>: the contact form on a static website we host. No
-// session. The site must be set up in IMPACT_SITE_FORMS (see site-form.ts), which fixes the
-// inbox, the sending address and the name shown. Nothing the visitor types decides where
+// session. The site must be set up: its impact_sites row (inbox, sending address, fallback
+// phone; set by Lumio) or, for older sites, IMPACT_SITE_FORMS (see site-form.ts). That
+// fixes the inbox, the sending address and the name shown. Nothing the visitor types decides where
 // the email goes; their address is only the reply-to. Nothing is stored.
 //
 // Spam: a hidden field and a minimum fill time (a suspected bot gets the same { ok: true }
@@ -24,12 +27,12 @@ function cors(req: NextRequest, site: SiteFormConfig | null): Record<string, str
 
 export async function OPTIONS(req: NextRequest, { params }: { params: Promise<{ site: string }> }) {
   const { site } = await params
-  return new NextResponse(null, { status: 204, headers: cors(req, siteFormConfig(site, process.env.IMPACT_SITE_FORMS)) })
+  return new NextResponse(null, { status: 204, headers: cors(req, await siteFormConfigFor(serviceDb(), site)) })
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ site: string }> }) {
   const { site: slug } = await params
-  const site = siteFormConfig(slug, process.env.IMPACT_SITE_FORMS)
+  const site = await siteFormConfigFor(serviceDb(), slug)
   const headers = cors(req, site)
   const reply = (body: Record<string, unknown>, status = 200, extra: Record<string, string> = {}) => NextResponse.json(body, { status, headers: { ...headers, ...extra } })
   if (!site) return reply({ error: siteFormFailed(null) }, 404)

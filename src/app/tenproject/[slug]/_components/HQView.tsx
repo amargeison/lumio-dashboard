@@ -15,6 +15,7 @@ import EquipmentTab from './EquipmentTab'
 import SportNetworkTab from './SportNetworkTab'
 import FamiliesTab from './FamiliesTab'
 import CommunityTab from './CommunityTab'
+import WebsiteTab from './WebsiteTab'
 import { openFunderDoc } from '../_lib/funder-docs'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
@@ -32,7 +33,7 @@ const STATUS_TONE: Record<string, 'red' | 'green' | 'amber' | 'grey' | 'dark'> =
   complete: 'amber',
 }
 
-export type HqTab = 'overview' | 'insights' | 'schools' | 'community' | 'venues' | 'families' | 'coaches' | 'tenors' | 'comms' | 'social' | 'leads' | 'equipment' | 'network' | 'settings'
+export type HqTab = 'overview' | 'insights' | 'schools' | 'community' | 'venues' | 'families' | 'coaches' | 'tenors' | 'comms' | 'social' | 'website' | 'leads' | 'equipment' | 'network' | 'settings'
 
 export const HQ_SECTIONS: { id: HqTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -136,6 +137,7 @@ export default function HQView({ section, onSectionChange }: {
       {tab === 'families' && <FamiliesTab />}
       {tab === 'comms' && <CommsTab />}
       {tab === 'social' && <SocialTab />}
+      {tab === 'website' && <WebsiteTab />}
       {tab === 'leads' && <LeadsTab />}
       {tab === 'equipment' && <EquipmentTab />}
       {tab === 'network' && <SportNetworkTab />}

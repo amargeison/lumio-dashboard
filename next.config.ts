@@ -67,6 +67,16 @@ const nextConfig: NextConfig = {
         { key: 'Content-Security-Policy', value: 'frame-ancestors *;' },
       ],
     },
+    // The Website editor's full-screen Preview: the site's own content, so no scripts,
+    // no outside requests but images, never indexed. (Matched after the catch-all, so it
+    // replaces its CSP for this one route.)
+    {
+      source: '/api/impact/website/preview',
+      headers: [
+        { key: 'Content-Security-Policy', value: "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" },
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+      ],
+    },
     // The catch-all above keeps PAGES and /api answers out of every cache: a
     // page names the build files it needs, so a stored page after a release
     // asks for files that no longer exist, and an API answer belongs to whoever
