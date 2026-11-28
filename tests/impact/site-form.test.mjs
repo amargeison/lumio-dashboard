@@ -49,3 +49,13 @@ test('site form email: escaped, names the site, says reply goes to the sender', 
   assert.match(m.text, /Example Charity website \(https:\/\/lumiosports\.com\/tenprojectfoundation\/contact\)/)
   assert.ok(!F.siteFormEmail(site, { name: 'A', email: 'a@b.co', org: '', message: 'hi' }).text.includes('Organisation'))
 })
+
+test('errors: never "email us"; the site’s phone number when it has one', () => {
+  const withPhone = F.siteFormConfig('tel', JSON.stringify({ tel: { to: 'a@b.org', from: 'c@d.org', name: 'Tel', fallback: '07786 913182' } }))
+  assert.equal(withPhone.fallback, '07786 913182')
+  assert.equal(F.siteFormFailed(withPhone), 'Sorry, that didn’t send. Please try again in a few minutes, or call us on 07786 913182.')
+  assert.equal(F.siteFormFailed(withPhone, 'busy'), 'Too many messages from here just now. Please try again later, or call us on 07786 913182.')
+  assert.equal(F.siteFormFailed(null), 'Sorry, that didn’t send. Please try again in a few minutes.')
+  const bad = F.siteFormConfig('tel', JSON.stringify({ tel: { to: 'a@b.org', from: 'c@d.org', name: 'Tel', fallback: '<script>' } }))
+  assert.equal(bad.fallback, undefined, 'only phone-number characters')
+})

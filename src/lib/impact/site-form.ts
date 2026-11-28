@@ -4,12 +4,17 @@
 // so a site moving to its own domain or sending address is a config change only.
 //
 //   IMPACT_SITE_FORMS='{"<site>":{"to":"inbox@example.org","from":"impact@lumiosports.com",
-//                       "name":"Example Charity","origins":["https://www.example.org"]}}'
+//                       "name":"Example Charity","origins":["https://www.example.org"],
+//                       "fallback":"01234 567890"}}'
+//
+// "fallback" (optional) is a phone number the error messages offer when a message can't
+// be sent: "Sorry, that didn't send. Please try again in a few minutes, or call us on …".
+// (The website editor will keep it per site in impact_sites.contact_fallback.)
 //
 // "origins" lists the other web addresses the site's pages may post from (cross-origin).
 // Pages served from our own domains post same-origin and need no entry.
 
-export interface SiteFormConfig { to: string; from: string; name: string; origins: string[] }
+export interface SiteFormConfig { to: string; from: string; name: string; origins: string[]; fallback?: string }
 
 const SITE_RE = /^[a-z0-9][a-z0-9-]{0,62}$/
 const EMAIL_RE = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/
@@ -24,10 +29,17 @@ export function siteFormConfig(site: string, raw: string | undefined): SiteFormC
     const name = typeof c.name === 'string' ? c.name.replace(/["<>\\\r\n]/g, '').trim().slice(0, 80) : ''
     if (!EMAIL_RE.test(to) || !EMAIL_RE.test(from) || !name) return null
     const origins = Array.isArray(c.origins) ? c.origins.filter((o): o is string => typeof o === 'string' && /^https:\/\/[a-z0-9.-]+$/i.test(o)) : []
-    return { to, from, name, origins }
+    const fallback = typeof c.fallback === 'string' && /^\+?[0-9 ()-]{6,24}$/.test(c.fallback.trim()) ? c.fallback.trim() : null
+    return { to, from, name, origins, ...(fallback ? { fallback } : {}) }
   } catch {
     return null
   }
+}
+
+/** What a visitor sees when their message can't be sent: never "email us"; the site's phone number if it has one. */
+export function siteFormFailed(site: Pick<SiteFormConfig, 'fallback'> | null, kind: 'failed' | 'busy' = 'failed'): string {
+  const call = site?.fallback ? `, or call us on ${site.fallback}` : ''
+  return kind === 'busy' ? `Too many messages from here just now. Please try again later${call}.` : `Sorry, that didn’t send. Please try again in a few minutes${call}.`
 }
 
 const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').trim() : '').slice(0, max)

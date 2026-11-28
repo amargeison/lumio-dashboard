@@ -73,7 +73,7 @@ export function LiveComms() {
       const [m, t, c] = await Promise.all([
         db.from('impact_messages').select('id, thread_key, family_id, channel, direction, subject, body, status, detail, created_at, read_at, from_address').eq('hq_id', hq).order('created_at', { ascending: false }).limit(1500),
         db.from('impact_threads').select('thread_key, family_id, assigned_staff_id, closed_at').eq('hq_id', hq),
-        db.from('impact_campaigns').select('id, name, status, subject, preheader, sections, audience, scheduled_at, sent_at, counts, error, created_at, updated_at').eq('hq_id', hq).eq('kind', 'newsletter').order('created_at', { ascending: false }).limit(200),
+        db.from('impact_campaigns').select('id, name, status, subject, preheader, sections, audience, scheduled_at, sent_at, counts, error, created_at, updated_at, layout, content').eq('hq_id', hq).eq('kind', 'newsletter').order('created_at', { ascending: false }).limit(200),
       ])
       if (m.error || t.error || c.error) throw new Error((m.error ?? t.error ?? c.error)!.message)
       setMessages((m.data ?? []) as MessageRow[]); setThreads((t.data ?? []) as ThreadRow[]); setCampaigns((c.data ?? []) as CampaignListRow[]); setError('')

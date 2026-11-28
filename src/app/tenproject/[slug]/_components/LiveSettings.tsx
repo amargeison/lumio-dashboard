@@ -20,7 +20,7 @@ import MembersCard from './MembersCard'
 import ImportCard from './ImportCard'
 import ImportHistoryCard from './ImportHistoryCard'
 import WelcomePackSettings from './WelcomePackSettings'
-import { MessagingSettings, STATE_PILL, useSettingsStatus } from './MessagingSettings'
+import { MessagingSettings, STATE_PILL, useSettingsStatus, type AllowanceLine, type SettingsStatus } from './MessagingSettings'
 import { aiFeatureOn, privacyUrlOf, type ImpactOrgSettings } from '@/lib/impact/org'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 import { orgTerms, termDatesProblem } from '@/lib/impact/term'
@@ -128,6 +128,99 @@ function OrganisationSection() {
       </div>
       {editable && <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
         <button onClick={save} disabled={state === 'saving'} style={buttonPrimary}>{state === 'saving' ? 'Saving…' : 'Save details'}</button>
+        <Saved state={state} error={problem} />
+      </div>}
+    </Card>
+  )
+}
+
+// ── Social links (newsletter footer, website) ──────────────────────────────
+const SOCIAL_FIELDS = [['facebook', 'Facebook'], ['x', 'X (Twitter)'], ['instagram', 'Instagram'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['linkedin', 'LinkedIn'], ['website', 'Website']] as const
+type Social = Partial<Record<typeof SOCIAL_FIELDS[number][0], string>>
+
+function SocialLinks() {
+  const { org } = useImpact()
+  const saved = ((org?.settings as { social?: Social } | undefined)?.social ?? {}) as Social
+  const [draft, setDraft] = useState<Social>(saved)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [seen, setSeen] = useState(org?.settings)
+  if (org?.settings !== seen) { setSeen(org?.settings); setDraft(saved) }
+  if (!org) return null
+  const editable = org.canEdit
+  async function save() {
+    if (!org) return
+    const clean: Social = {}
+    for (const [k, label] of SOCIAL_FIELDS) {
+      const v = (draft[k] ?? '').trim()
+      if (!v) continue
+      if (!/^https:\/\/[^\s<>"]+$/.test(v)) { setProblem(`${label}: use the full address, starting https://`); setState('error'); return }
+      clean[k] = v.slice(0, 300)
+    }
+    setProblem(null); setState('saving')
+    const r = await org.save({ ...org.settings, social: clean } as ImpactOrgSettings)
+    setState(r.ok ? 'saved' : 'error'); if (!r.ok) setProblem(r.error ?? null)
+  }
+  return (
+    <Card>
+      <SectionTitle sub="Shown in your weekly newsletter’s footer and on your website">Social links</SectionTitle>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+        {SOCIAL_FIELDS.map(([k, label]) => (
+          <label key={k} style={{ display: 'grid', gap: 4 }}><span style={formLabel}>{label}</span>
+            <input type="url" value={draft[k] ?? ''} placeholder="https://" readOnly={!editable} maxLength={300} onChange={e => { setState('idle'); setDraft(d => ({ ...d, [k]: e.target.value })) }} style={{ ...formField, background: editable ? '#fff' : '#F7F5F2' }} /></label>
+        ))}
+      </div>
+      {editable && <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
+        <button onClick={save} disabled={state === 'saving'} style={buttonPrimary}>{state === 'saving' ? 'Saving…' : 'Save links'}</button>
+        <Saved state={state} error={problem} />
+      </div>}
+    </Card>
+  )
+}
+
+// ── Weekly newsletter (Messaging) ──────────────────────────────────────────
+interface NewsletterPrefs { registerUrl?: string; whyCome?: string[]; optInReason?: string; colour?: string }
+
+function WeeklyNewsletterSettings() {
+  const { org, brand } = useImpact()
+  const saved = ((org?.settings as { newsletter?: NewsletterPrefs } | undefined)?.newsletter ?? {}) as NewsletterPrefs
+  const [reg, setReg] = useState(saved.registerUrl ?? '')
+  const [colour, setColour] = useState(saved.colour ?? '')
+  const [why, setWhy] = useState((saved.whyCome ?? []).join('\n'))
+  const [optIn, setOptIn] = useState(saved.optInReason ?? '')
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [seen, setSeen] = useState(org?.settings)
+  if (org?.settings !== seen) { setSeen(org?.settings); setReg(saved.registerUrl ?? ''); setColour(saved.colour ?? ''); setWhy((saved.whyCome ?? []).join('\n')); setOptIn(saved.optInReason ?? '') }
+  if (!org) return null
+  const editable = org.canEdit
+  async function save() {
+    if (!org) return
+    if (reg.trim() && !/^https:\/\/[^\s<>"]+$/.test(reg.trim())) { setProblem('The REGISTER NOW link must start https://'); setState('error'); return }
+    if (colour.trim() && !/^#[0-9a-fA-F]{6}$/.test(colour.trim())) { setProblem('The colour must look like #D7262C.'); setState('error'); return }
+    setProblem(null); setState('saving')
+    const newsletter: NewsletterPrefs = {
+      ...saved,
+      registerUrl: reg.trim() || undefined,
+      colour: colour.trim() || undefined,
+      whyCome: why.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10).map(x => x.slice(0, 200)),
+      optInReason: optIn.trim().slice(0, 300) || undefined,
+    }
+    const r = await org.save({ ...org.settings, newsletter } as ImpactOrgSettings)
+    setState(r.ok ? 'saved' : 'error'); if (!r.ok) setProblem(r.error ?? null)
+  }
+  return (
+    <Card>
+      <SectionTitle sub="Used by Communications → Newsletters → Weekly newsletter (full)">Weekly newsletter</SectionTitle>
+      <div style={{ display: 'grid', gap: 10 }}>
+        <label><span style={formLabel}>REGISTER NOW link</span><input type="url" value={reg} readOnly={!editable} placeholder="https://" onChange={e => { setState('idle'); setReg(e.target.value) }} style={formField} />
+          <span style={{ fontSize: 10.5, color: '#8A847E' }}>Every REGISTER NOW button, and every venue without its own booking page, links here.</span></label>
+        <label><span style={formLabel}>Colour (buttons and headings)</span><input value={colour} readOnly={!editable} placeholder="#D7262C" maxLength={7} onChange={e => { setState('idle'); setColour(e.target.value) }} style={{ ...formField, maxWidth: 140 }} /></label>
+        <label><span style={formLabel}>Why come? (one per line)</span><textarea value={why} readOnly={!editable} rows={6} onChange={e => { setState('idle'); setWhy(e.target.value) }} style={{ ...formField, resize: 'vertical' }} /></label>
+        <label><span style={formLabel}>Why they’re getting it (footer)</span><input value={optIn} readOnly={!editable} maxLength={300} placeholder={`You’re getting this because you signed up to hear from ${brand.org}.`} onChange={e => { setState('idle'); setOptIn(e.target.value) }} style={formField} /></label>
+      </div>
+      {editable && <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
+        <button onClick={save} disabled={state === 'saving'} style={buttonPrimary}>{state === 'saving' ? 'Saving…' : 'Save'}</button>
         <Saved state={state} error={problem} />
       </div>}
     </Card>
@@ -370,6 +463,36 @@ function IntegrationLine({ name, state, children }: { name: string; state?: keyo
   )
 }
 
+function AllowanceBar({ label, line }: { label: string; line: AllowanceLine }) {
+  const pct = line.limit ? Math.min(100, Math.round((line.used / Math.max(1, line.limit)) * 100)) : 0
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+        <span style={{ color: '#8A847E', fontWeight: 700 }}>{label}</span>
+        <span style={{ fontWeight: 800, color: TP_DARK }}>{line.limit === null ? `${line.used.toLocaleString('en-GB')} sent (no limit)` : `${line.used.toLocaleString('en-GB')} of ${line.limit.toLocaleString('en-GB')}`}</span>
+      </div>
+      {line.limit !== null && <div style={{ height: 8, background: '#F0EBE5', borderRadius: 99, marginTop: 5, overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? TP_RED : TP_DARK }} /></div>}
+    </div>
+  )
+}
+
+/** The whole Resend account's daily and monthly allowance: shared, so other services' emails count too. */
+function EmailAllowance({ status }: { status: SettingsStatus | null }) {
+  const a = status?.allowance
+  const state: keyof typeof STATE_PILL | undefined = !a ? undefined : 'error' in a ? 'attention'
+    : [a.daily, a.monthly].some(l => l.limit !== null && l.used >= l.limit) ? 'attention' : 'connected'
+  return (
+    <IntegrationLine name="Email allowance (whole Resend account)" state={state}>
+      {!a ? null : 'error' in a ? <>{a.error} Newsletters won’t send until it can be checked.</> : <>
+        Every email on Lumio’s Resend account counts: Coach, Impact and Lumio’s other services, sent and received. A newsletter that would go over what’s left isn’t sent at all; you’ll see why.
+        <AllowanceBar label="Today" line={a.daily} />
+        <AllowanceBar label="This month" line={a.monthly} />
+        {status && !status.newsletterSending && <div style={{ marginTop: 8, fontWeight: 700, color: TP_DARK }}>Sending newsletters to families is switched off for your organisation for now. Tests to you still work.</div>}
+      </>}
+    </IntegrationLine>
+  )
+}
+
 function IntegrationsSection() {
   const { status, error } = useSettingsStatus()
   const { org } = useImpact()
@@ -388,6 +511,7 @@ function IntegrationsSection() {
       <SectionTitle sub="The services your portal really uses, and whether each one is working"><Plug size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Integrations</SectionTitle>
       {error && <div role="alert" style={{ fontSize: 12, color: TP_RED }}>{error}</div>}
       <IntegrationLine name="Email (Resend)" state={status?.email.state}>{status ? <>{status.email.sender ? `Sending as ${status.email.sender}. ` : ''}{status.email.detail}</> : null}</IntegrationLine>
+      <EmailAllowance status={status} />
       <IntegrationLine name="Meta lead ads (via Zapier or Make)" state={status?.meta.state}>
         {status?.meta.detail}{hook?.lastUsedAt ? ` Last lead ${when(hook.lastUsedAt)}.` : ''}
         {hook?.url && <div style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, background: '#F7F5F2', borderRadius: 7, padding: '6px 8px', marginTop: 6, overflowWrap: 'anywhere' }}>{hook.url}</div>}
@@ -571,10 +695,10 @@ export default function LiveSettings() {
   useEffect(() => { try { sessionStorage.setItem('tp_open_settings', open) } catch { /* ignore */ } }, [open])
   const body = useMemo(() => {
     switch (open) {
-      case 'organisation': return <OrganisationSection />
+      case 'organisation': return <div style={{ display: 'grid', gap: 16 }}><OrganisationSection /><SocialLinks /></div>
       case 'people': return <MembersCard />
       case 'modules': return <ModulesCard />
-      case 'messaging': return <MessagingSettings />
+      case 'messaging': return <div style={{ display: 'grid', gap: 16 }}><MessagingSettings /><WeeklyNewsletterSettings /></div>
       case 'booklet': return <WelcomePackSettings />
       case 'venues': return <div style={{ display: 'grid', gap: 16 }}><VenueDefaults /><TermDates /></div>
       case 'data': return <DataSection />

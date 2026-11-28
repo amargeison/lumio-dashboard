@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { impactHq } from '@/lib/impact/import-auth'
 import { AUDIENCE_LABELS, HIDDEN_AUDIENCES, NEEDS_ID, audienceMembers, audienceName, parseAudience, reachability, reachLine, skipReason, type Audience, type AudienceKind } from '@/lib/impact/audiences'
-import { loadAudienceData, ukToday } from '@/lib/impact/comms-server'
+import { loadAudienceData, sendingAllowed, ukToday } from '@/lib/impact/comms-server'
+import { allowanceLeft, emailAllowance } from '@/lib/impact/email-quota'
+import { serviceDb } from '@/lib/impact/invite-send'
 import type { CommsChannel } from '@/lib/impact/comms-rules'
 
 export const runtime = 'nodejs'
@@ -9,7 +11,9 @@ export const runtime = 'nodejs'
 // Who an audience is and how many of them can be reached, for the newsletter wizard
 // ("N of M reachable — X have no consent, Y unsubscribed, Z no email") and the
 // Audiences tab. Runs as the HQ's own session, so RLS applies on top of the hq_id
-// filters. Names only — no addresses go back to the browser.
+// filters. Names only — no addresses go back to the browser. For one audience it also
+// says whether this org may send to families and how many emails the Resend account
+// has left (the smaller of today's and this month's; null when there's no limit).
 //
 //   { audience: { kind, id? }, channel? }  → that audience: counts, the line, and who
 //   { all: true, channel? }                → every audience (each school and venue too): counts
@@ -40,8 +44,14 @@ export async function POST(req: NextRequest) {
   const a = parseAudience(raw.audience)
   if (!a) return NextResponse.json({ error: 'Choose who this is for.' }, { status: 400 })
   const members = audienceMembers(a, data, today)
+  const { data: org } = await serviceDb().from('impact_orgs').select('slug').eq('hq_id', hqId).maybeSingle()
+  const allowance = channel === 'email' ? await emailAllowance() : null
+  const left = allowance && !('error' in allowance) ? Math.min(allowanceLeft(allowance.daily), allowanceLeft(allowance.monthly)) : null
   return NextResponse.json({
     ...summary(a),
+    sending: org ? sendingAllowed(org.slug as string) : false,
+    emailsLeft: left === null || left === Infinity ? null : left,
+    ...(allowance && 'error' in allowance && process.env.IMPACT_COMMS_DRY !== 'on' ? { allowanceError: allowance.error } : {}),
     people: members.slice(0, 500).map(f => ({ id: f.id, name: f.guardian_name, reason: skipReason(f, channel) })),
     schools: data.schools, venues: data.venues,
   })

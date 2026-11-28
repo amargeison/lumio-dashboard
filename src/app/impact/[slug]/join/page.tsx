@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { loadJoinPage } from '@/lib/impact/join-page'
+import { orgIconUrls } from '@/lib/impact/icon'
 import JoinForm from './JoinForm'
 
 // /impact/<slug>/join — the public weekend sign-up. Public even when the portal is
@@ -12,8 +13,12 @@ export const dynamic = 'force-dynamic'
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const page = await loadJoinPage((await params).slug)
-  return { title: page ? `Join ${page.org}’s weekend sessions` : 'Sign up', robots: { index: false } }
+  const slug = (await params).slug
+  const page = await loadJoinPage(slug)
+  if (!page) return { title: 'Sign up', robots: { index: false } }
+  // The page itself names the org, so its icons can too (see icon.ts).
+  const urls = orgIconUrls(slug)
+  return { title: `Join ${page.org}’s weekend sessions`, robots: { index: false }, icons: { icon: urls.icon, apple: urls.apple } }
 }
 
 export default async function JoinPage({ params, searchParams }: Props) {

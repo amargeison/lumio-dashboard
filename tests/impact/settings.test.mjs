@@ -58,6 +58,9 @@ test('AI and texts: on unless switched off', () => {
 
 test('newsletter footer: address, then the charity number once there is one', () => {
   assert.equal(N.footerAddress({ address: '1 High St', town: 'Leeds' }), '1 High St, Leeds')
+  // The town is already in the address: printed once, not twice.
+  assert.equal(N.footerAddress({ address: '7 Cranmer Close, Morden, London SM4 4SU', town: 'Morden, London' }), '7 Cranmer Close, Morden, London SM4 4SU')
+  assert.equal(N.footerAddress({ address: '7 Cranmer Close, MORDEN LONDON SM4 4SU', town: 'Morden, London' }), '7 Cranmer Close, MORDEN LONDON SM4 4SU')
   assert.equal(N.footerAddress({ address: '1 High St', charityNumber: ' 1234567 ' }), '1 High St · Registered charity no. 1234567')
   assert.equal(N.footerAddress({ charityNumber: '1234567' }), 'Registered charity no. 1234567')
   assert.equal(N.footerAddress({}), null)
