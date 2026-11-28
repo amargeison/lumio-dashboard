@@ -493,7 +493,7 @@ function EmailAllowance({ status }: { status: SettingsStatus | null }) {
         Every email on Lumio’s Resend account counts: Coach, Impact and Lumio’s other services, sent and received. Newsletters and automations may not use the last {status!.reserve.daily} of the day or the last {status!.reserve.monthly} of the month (the striped part): that’s kept for sign-in codes, invites, replies and contact forms, which are never held back. A newsletter that wouldn’t fit isn’t sent at all; automations wait until the next day.
         <AllowanceBar label="Today" line={a.daily} reserve={status!.reserve.daily} />
         <AllowanceBar label="This month" line={a.monthly} reserve={status!.reserve.monthly} />
-        {status && !status.newsletterSending && <div style={{ marginTop: 8, fontWeight: 700, color: TP_DARK }}>Sending newsletters to families is switched off for your organisation for now. Tests to you still work.</div>}
+        {status && !status.newsletterSending && <div style={{ marginTop: 8, fontWeight: 700, color: TP_DARK }}>Sending to families is switched off for your organisation for now: no newsletters and no automated emails. Tests to you still work.</div>}
       </>}
     </IntegrationLine>
   )

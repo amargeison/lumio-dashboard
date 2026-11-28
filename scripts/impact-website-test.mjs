@@ -131,7 +131,7 @@ async function main() {
     [{ id: 'x', type: 'button', label: 'Go', link: { kind: 'url', url: 'data:text/html,hi' } }, /Links must start/],
     [{ id: 'x', type: 'button', label: 'Go', link: { kind: 'url', url: 'https://www.tenproject.org.uk/book' } }, /can’t link to tenproject\.org\.uk/],
     [{ id: 'x', type: 'button', label: 'Join', link: { kind: 'join' } }, /can’t have Join/],
-    [{ id: 'x', type: 'button', label: 'Go', link: { kind: 'page', page: home.id.replace(/.$/, '0') } }, /page on this site/],
+    [{ id: 'x', type: 'button', label: 'Go', link: { kind: 'page', page: crypto.randomUUID() } }, /page on this site/],
     [{ id: 'x', type: 'image', media: '00000000-0000-4000-8000-000000000000', alt: 'x' }, /this site’s library/],
   ]
   for (const [b, re] of bad) {

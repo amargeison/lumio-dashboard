@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
   try {
     for (const org of orgs) {
       const quiet = inQuietHours(at, quietHours(org.settings?.messaging))
-      const line: Record<string, unknown> = { org: org.slug, quiet, ...(sendingAllowed(org.slug) ? {} : { newsletterSendingOff: true }) }
+      const line: Record<string, unknown> = { org: org.slug, quiet, ...(sendingAllowed(org.slug) ? {} : { sendingOff: true }) }
       const { data: sending } = await db.from('impact_campaigns').select(CAMPAIGN_COLS).eq('hq_id', org.hq_id).eq('status', 'sending').limit(10)
       const { data: due } = quiet ? { data: [] } : await db.from('impact_campaigns').select('id').eq('hq_id', org.hq_id).eq('status', 'scheduled').lte('scheduled_at', at.toISOString()).order('scheduled_at').limit(10)
       if (dry) {

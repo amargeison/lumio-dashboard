@@ -8,9 +8,10 @@
 // Resend: each email gets a made-up provider id instead, so statuses and webhooks can
 // be tested end to end without mailing anyone.
 //
-// IMPACT_NEWSLETTER_SENDING_OFF=ten-project,…  orgs that may build newsletters and send
-// themselves tests, but not send to families (until they move over from their old
-// mailing tool). Server-side only: nothing in the portal can change it.
+// IMPACT_SENDING_OFF=ten-project,…  orgs that may build newsletters and automations and
+// send themselves tests, but send nothing to families: no newsletter, no automation (until
+// they move over from their old mailing tool). Server-side only: nothing in the portal can
+// change it. (The old name, IMPACT_NEWSLETTER_SENDING_OFF, is still read too.)
 //
 // Every send to families first checks the Resend account's allowance (email-quota.ts):
 // one that would go over it is refused before anything is sent.
@@ -32,8 +33,10 @@ export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
 
 /** May this org send newsletters to families? (Tests to the HQ are always allowed.) */
-export const sendingAllowed = (slug: string) => !(process.env.IMPACT_NEWSLETTER_SENDING_OFF ?? '').split(',').map(x => x.trim()).filter(Boolean).includes(slug)
-export const SENDING_OFF_MESSAGE = 'Sending to families is switched off for this organisation for now. You can still build newsletters and send yourself tests. Lumio will switch sending on when you move over from your old mailing tool.'
+const offList = () => [process.env.IMPACT_SENDING_OFF, process.env.IMPACT_NEWSLETTER_SENDING_OFF].flatMap(v => (v ?? '').split(',')).map(x => x.trim()).filter(Boolean)
+/** May this org send newsletters or automations to families? (Tests to the HQ are always allowed.) */
+export const sendingAllowed = (slug: string) => !offList().includes(slug)
+export const SENDING_OFF_MESSAGE = 'Sending to families is switched off for this organisation for now: no newsletters and no automated emails go out. You can still build them and send yourself tests. Lumio will switch sending on when you move over from your old mailing tool.'
 
 /** Would sending `count` emails now fit the account's allowance? Null if so, else why not. Dry runs skip it unless a test usage is set. */
 export async function allowanceCheck(count: number): Promise<string | null> {

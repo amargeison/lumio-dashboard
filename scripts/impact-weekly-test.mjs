@@ -1,7 +1,7 @@
 // The weekly newsletter and the image pipeline, end to end against a running app, with
 // real sessions. Two throwaway orgs (A and B), a coach of A; everything is deleted at the
 // end, files included. Touches no real org. Email is never sent: run the server with
-//   IMPACT_COMMS_DRY=on IMPACT_COMMS_DRY_USAGE='{"daily":74,"monthly":10}' IMPACT_NEWSLETTER_SENDING_OFF=weeklytest-off
+//   IMPACT_COMMS_DRY=on IMPACT_COMMS_DRY_USAGE='{"daily":74,"monthly":10}' IMPACT_SENDING_OFF=weeklytest-off
 // (74 used: one email left today for bulk email after the 25 kept back, and one org with
 // sending switched off), then:
 //   BASE=http://localhost:3077 node scripts/impact-weekly-test.mjs
@@ -215,7 +215,7 @@ async function main() {
 
   // The scheduler's send path (continueSend), called directly with the same rules (never the live cron route).
   process.env.IMPACT_COMMS_DRY = 'on'
-  process.env.IMPACT_NEWSLETTER_SENDING_OFF = 'weeklytest-off'
+  process.env.IMPACT_SENDING_OFF = 'weeklytest-off'
   process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":74,"monthly":10}'
   await import('../tests/impact/brackenmoor.mjs')
   const CS = await import('../src/lib/impact/comms-server.ts')
@@ -245,6 +245,17 @@ async function main() {
   process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":74,"monthly":10}'
   run = await AS.runAutomations(admin, await orgOf(F.id), { dry: false })
   ok('a run that fits (1 due, 1 left) goes as normal (dry server: nothing really sent)', run.sent === 1 && !run.held, JSON.stringify(run))
+
+  console.log('Automations: the sending switch (IMPACT_SENDING_OFF) covers them too')
+  await admin.from('tp_families').insert({ hq_id: D.id, guardian_name: `D2 ${tag}`, email: `d2-${tag}@lumio.test`, consent_data: true, consent_at: new Date().toISOString(), opt_in_email: true })
+  await admin.from('impact_automations').insert({ hq_id: D.id, kind: 'welcome', enabled: true, config: { since: started } })
+  run = await AS.runAutomations(admin, await orgOf(D.id), { dry: false })
+  ok('switched-off org: automations send nothing and record nothing, and say why', run.sendingOff === true && run.sent === 0 && /switched off/.test(run.held?.reason ?? '') && (await admin.from('impact_automation_sends').select('id').eq('hq_id', D.id)).data.length === 0, JSON.stringify(run))
+  ok('…its dry run says so too', (await AS.runAutomations(admin, await orgOf(D.id), { dry: true })).sendingOff === true)
+  r = await D.api('/api/impact/comms/automations', { method: 'POST', body: JSON.stringify({ action: 'test', kind: 'welcome', step: 'instant' }) })
+  const at = await json(r)
+  ok('…but "Send me a test" for an automation still works, to the HQ only', r.status === 200 && at.to === D.email, JSON.stringify(at))
+  ok('a coach can’t send an automation test', (await C.api('/api/impact/comms/automations', { method: 'POST', body: JSON.stringify({ action: 'test', kind: 'welcome' }) })).status === 403)
 
   if (process.env.AI === 'on') {
     console.log('AI: Weekly newsletter (full)')
