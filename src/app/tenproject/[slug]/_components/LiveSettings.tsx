@@ -134,6 +134,99 @@ function OrganisationSection() {
   )
 }
 
+// ── Social links (newsletter footer, website) ──────────────────────────────
+const SOCIAL_FIELDS = [['facebook', 'Facebook'], ['x', 'X (Twitter)'], ['instagram', 'Instagram'], ['youtube', 'YouTube'], ['tiktok', 'TikTok'], ['linkedin', 'LinkedIn'], ['website', 'Website']] as const
+type Social = Partial<Record<typeof SOCIAL_FIELDS[number][0], string>>
+
+function SocialLinks() {
+  const { org } = useImpact()
+  const saved = ((org?.settings as { social?: Social } | undefined)?.social ?? {}) as Social
+  const [draft, setDraft] = useState<Social>(saved)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [seen, setSeen] = useState(org?.settings)
+  if (org?.settings !== seen) { setSeen(org?.settings); setDraft(saved) }
+  if (!org) return null
+  const editable = org.canEdit
+  async function save() {
+    if (!org) return
+    const clean: Social = {}
+    for (const [k, label] of SOCIAL_FIELDS) {
+      const v = (draft[k] ?? '').trim()
+      if (!v) continue
+      if (!/^https:\/\/[^\s<>"]+$/.test(v)) { setProblem(`${label}: use the full address, starting https://`); setState('error'); return }
+      clean[k] = v.slice(0, 300)
+    }
+    setProblem(null); setState('saving')
+    const r = await org.save({ ...org.settings, social: clean } as ImpactOrgSettings)
+    setState(r.ok ? 'saved' : 'error'); if (!r.ok) setProblem(r.error ?? null)
+  }
+  return (
+    <Card>
+      <SectionTitle sub="Shown in your weekly newsletter’s footer and on your website">Social links</SectionTitle>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 10 }}>
+        {SOCIAL_FIELDS.map(([k, label]) => (
+          <label key={k} style={{ display: 'grid', gap: 4 }}><span style={formLabel}>{label}</span>
+            <input type="url" value={draft[k] ?? ''} placeholder="https://" readOnly={!editable} maxLength={300} onChange={e => { setState('idle'); setDraft(d => ({ ...d, [k]: e.target.value })) }} style={{ ...formField, background: editable ? '#fff' : '#F7F5F2' }} /></label>
+        ))}
+      </div>
+      {editable && <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
+        <button onClick={save} disabled={state === 'saving'} style={buttonPrimary}>{state === 'saving' ? 'Saving…' : 'Save links'}</button>
+        <Saved state={state} error={problem} />
+      </div>}
+    </Card>
+  )
+}
+
+// ── Weekly newsletter (Messaging) ──────────────────────────────────────────
+interface NewsletterPrefs { registerUrl?: string; whyCome?: string[]; optInReason?: string; colour?: string }
+
+function WeeklyNewsletterSettings() {
+  const { org, brand } = useImpact()
+  const saved = ((org?.settings as { newsletter?: NewsletterPrefs } | undefined)?.newsletter ?? {}) as NewsletterPrefs
+  const [reg, setReg] = useState(saved.registerUrl ?? '')
+  const [colour, setColour] = useState(saved.colour ?? '')
+  const [why, setWhy] = useState((saved.whyCome ?? []).join('\n'))
+  const [optIn, setOptIn] = useState(saved.optInReason ?? '')
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [problem, setProblem] = useState<string | null>(null)
+  const [seen, setSeen] = useState(org?.settings)
+  if (org?.settings !== seen) { setSeen(org?.settings); setReg(saved.registerUrl ?? ''); setColour(saved.colour ?? ''); setWhy((saved.whyCome ?? []).join('\n')); setOptIn(saved.optInReason ?? '') }
+  if (!org) return null
+  const editable = org.canEdit
+  async function save() {
+    if (!org) return
+    if (reg.trim() && !/^https:\/\/[^\s<>"]+$/.test(reg.trim())) { setProblem('The REGISTER NOW link must start https://'); setState('error'); return }
+    if (colour.trim() && !/^#[0-9a-fA-F]{6}$/.test(colour.trim())) { setProblem('The colour must look like #D7262C.'); setState('error'); return }
+    setProblem(null); setState('saving')
+    const newsletter: NewsletterPrefs = {
+      ...saved,
+      registerUrl: reg.trim() || undefined,
+      colour: colour.trim() || undefined,
+      whyCome: why.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 10).map(x => x.slice(0, 200)),
+      optInReason: optIn.trim().slice(0, 300) || undefined,
+    }
+    const r = await org.save({ ...org.settings, newsletter } as ImpactOrgSettings)
+    setState(r.ok ? 'saved' : 'error'); if (!r.ok) setProblem(r.error ?? null)
+  }
+  return (
+    <Card>
+      <SectionTitle sub="Used by Communications → Newsletters → Weekly newsletter (full)">Weekly newsletter</SectionTitle>
+      <div style={{ display: 'grid', gap: 10 }}>
+        <label><span style={formLabel}>REGISTER NOW link</span><input type="url" value={reg} readOnly={!editable} placeholder="https://" onChange={e => { setState('idle'); setReg(e.target.value) }} style={formField} />
+          <span style={{ fontSize: 10.5, color: '#8A847E' }}>Every REGISTER NOW button, and every venue without its own booking page, links here.</span></label>
+        <label><span style={formLabel}>Colour (buttons and headings)</span><input value={colour} readOnly={!editable} placeholder="#D7262C" maxLength={7} onChange={e => { setState('idle'); setColour(e.target.value) }} style={{ ...formField, maxWidth: 140 }} /></label>
+        <label><span style={formLabel}>Why come? (one per line)</span><textarea value={why} readOnly={!editable} rows={6} onChange={e => { setState('idle'); setWhy(e.target.value) }} style={{ ...formField, resize: 'vertical' }} /></label>
+        <label><span style={formLabel}>Why they’re getting it (footer)</span><input value={optIn} readOnly={!editable} maxLength={300} placeholder={`You’re getting this because you signed up to hear from ${brand.org}.`} onChange={e => { setState('idle'); setOptIn(e.target.value) }} style={formField} /></label>
+      </div>
+      {editable && <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 12 }}>
+        <button onClick={save} disabled={state === 'saving'} style={buttonPrimary}>{state === 'saving' ? 'Saving…' : 'Save'}</button>
+        <Saved state={state} error={problem} />
+      </div>}
+    </Card>
+  )
+}
+
 // ── Venues & sessions ───────────────────────────────────────────────────────
 interface VenueRow { id: string; name: string; session_day: string | null; session_time: string | null; capacity: number | null; session_minutes: number | null }
 const DAYS = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -571,10 +664,10 @@ export default function LiveSettings() {
   useEffect(() => { try { sessionStorage.setItem('tp_open_settings', open) } catch { /* ignore */ } }, [open])
   const body = useMemo(() => {
     switch (open) {
-      case 'organisation': return <OrganisationSection />
+      case 'organisation': return <div style={{ display: 'grid', gap: 16 }}><OrganisationSection /><SocialLinks /></div>
       case 'people': return <MembersCard />
       case 'modules': return <ModulesCard />
-      case 'messaging': return <MessagingSettings />
+      case 'messaging': return <div style={{ display: 'grid', gap: 16 }}><MessagingSettings /><WeeklyNewsletterSettings /></div>
       case 'booklet': return <WelcomePackSettings />
       case 'venues': return <div style={{ display: 'grid', gap: 16 }}><VenueDefaults /><TermDates /></div>
       case 'data': return <DataSection />

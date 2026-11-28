@@ -26,7 +26,9 @@ import { aiGate, logAiUsage, spentTodayPence } from '@/lib/impact/ai-usage'
 import { dailyCapPence, featureOf } from '@/lib/impact/ai-cost'
 import { ANGLES, buildNewsletterPrompt, parseDraft, type AngleId, type DraftTarget } from '@/lib/impact/ai-prompt'
 import { brandVoice } from '@/lib/impact/comms-settings'
-import { newsletterFacts } from '@/lib/impact/comms-server'
+import { newsletterFacts, ukToday } from '@/lib/impact/comms-server'
+import { loadWeeklyData } from '@/lib/impact/weekly-server'
+import { checkWeeklyDraft, weeklyFacts, weeklyPrompt } from '@/lib/impact/weekly'
 import { brandFor, type ImpactOrgSettings } from '@/lib/impact/org'
 import { cleanSections } from '@/lib/impact/newsletter'
 
@@ -76,6 +78,27 @@ export async function POST(req: NextRequest) {
     const settings = (org.settings ?? {}) as ImpactOrgSettings
     const gate = await aiGate(service, { hqId, slug: org.slug as string }, user.id, feature)
     if (!gate.ok) return NextResponse.json({ error: gate.error, capped: gate.status === 429 }, { status: gate.status })
+
+    // "Weekly newsletter (full)": the AI writes the words around the records (subjects,
+    // preview line, headline, intro, spotlight headline, closing) and may choose one review
+    // and one partner by id. Sessions, quotes and partner descriptions come from records.
+    if (feature === 'newsletter' && raw.angle === 'weekly_full') {
+      const brand = brandFor(org.slug as string, settings)
+      const data = await loadWeeklyData(service, { hq_id: hqId, slug: org.slug as string, settings }, ukToday(), 'preview')
+      const facts = weeklyFacts(data)
+      const prompt = weeklyPrompt(brand.org, facts, brandVoice(settings.messaging, brand.tagline ?? ''))
+      const { ok, data: reply } = await callModel({ model: MODEL, max_tokens: 1000, system: prompt.system, messages: [{ role: 'user', content: prompt.user }] })
+      await logAiUsage(service, hqId, user.id, feature, MODEL, reply?.usage)
+      if (reply?.usage) recordSpend(reply.usage.input_tokens, reply.usage.output_tokens, MODEL, 'impact')
+      if (!ok) return NextResponse.json({ error: 'The AI couldn’t write a draft just now. Please try again.' }, { status: 502 })
+      const text = Array.isArray(reply?.content) ? reply.content.map((c: { text?: string }) => c.text ?? '').join('') : ''
+      const m = text.match(/\{[\s\S]*\}/)
+      let parsed: unknown = null
+      try { parsed = m ? JSON.parse(m[0]) : null } catch { parsed = null }
+      if (!parsed) return NextResponse.json({ error: 'The AI’s draft couldn’t be read. Please try again.' }, { status: 502 })
+      const weekly = checkWeeklyDraft(parsed, facts, { reviews: data.reviews.map(r => r.id), partners: data.partners.map(p => p.id) })
+      return NextResponse.json({ weekly })
+    }
 
     if (feature === 'newsletter') {
       const angle = (ANGLES.some(a => a.id === raw.angle) ? raw.angle : 'this_week') as AngleId

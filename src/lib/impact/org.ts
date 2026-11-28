@@ -26,6 +26,8 @@ export interface ImpactOrgSettings {
   logoPath?: string
   logoDark?: string
   favicon?: string
+  /** Square mark for the browser tab, home-screen and install icons only (see icon.ts). */
+  icon?: string
   /** Small (32px) favicon for generated documents; defaults to `favicon`. */
   favicon32?: string
   volunteer?: string

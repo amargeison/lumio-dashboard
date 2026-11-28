@@ -22,6 +22,9 @@ import { AUDIENCE_LABELS, HIDDEN_AUDIENCES, NEEDS_ID, type Audience, type Audien
 import { cleanSections, draftProblem, footerAddress, renderNewsletter, LIMITS, type NewsletterSection } from '@/lib/impact/newsletter'
 import { inQuietHours, quietHours } from '@/lib/impact/comms-settings'
 import { countStatuses } from '@/lib/impact/campaign-send'
+import { draftWeekly } from '@/lib/impact/ai'
+import { cleanWeekly, emptyWeekly, renderWeekly, weeklyDataFromJson, weeklyMediaIds, weeklyProblem, type WeeklyContent, type WeeklyData } from '@/lib/impact/weekly'
+import { WeeklyEditor, ThisWeekend, Partners, Reviews } from './WeeklyNewsletter'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -29,6 +32,7 @@ export interface CampaignListRow {
   id: string; name: string; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled'
   subject: string | null; preheader: string | null; sections: unknown; audience: unknown
   scheduled_at: string | null; sent_at: string | null; counts: Record<string, number> | null; error: string | null; created_at: string; updated_at: string
+  layout?: 'sections' | 'weekly' | null; content?: unknown
 }
 
 const TONE: Record<string, 'green' | 'amber' | 'grey' | 'red' | 'dark'> = { sent: 'green', sending: 'amber', scheduled: 'amber', draft: 'grey', failed: 'red', cancelled: 'grey' }
@@ -92,6 +96,23 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
   const [lists, setLists] = useState<{ schools: { id: string; name: string }[]; venues: { id: string; name: string }[] }>({ schools: [], venues: [] })
   const [confirmSend, setConfirmSend] = useState(false)
   const status = initial?.status ?? 'draft'
+  // "Weekly newsletter (full)" or the simple sections newsletter. New ones start weekly.
+  const [layout, setLayout] = useState<'weekly' | 'sections'>(initial ? (initial.layout === 'weekly' ? 'weekly' : 'sections') : 'weekly')
+  const [weekly, setWeekly] = useState<WeeklyContent>(() => (initial?.layout === 'weekly' ? cleanWeekly(initial.content) : emptyWeekly()))
+  const [weeklyData, setWeeklyData] = useState<WeeklyData | null>(null)
+  const [weeklyErr, setWeeklyErr] = useState<string | null>(null)
+  const [previewVenue, setPreviewVenue] = useState('')
+  const [dataTick, setDataTick] = useState(0)
+  const mediaKey = weeklyMediaIds(weekly).join(',')
+  useEffect(() => {
+    if (layout !== 'weekly') return
+    let stop = false
+    impactFetch('/api/impact/comms/weekly', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: weekly }) })
+      .then(async r => { const j = await r.json().catch(() => ({})); if (stop) return; if (r.ok && j.data) { setWeeklyData(weeklyDataFromJson(j.data)); setWeeklyErr(null) } else setWeeklyErr(j.error ?? 'Your sessions couldn’t be loaded.') })
+      .catch(() => { if (!stop) setWeeklyErr('Your sessions couldn’t be loaded.') })
+    return () => { stop = true }
+  }, [layout, mediaKey, dataTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  const refreshWeekly = () => setDataTick(t => t + 1)
 
   // The reachable count, refreshed whenever the audience changes.
   useEffect(() => {
@@ -105,14 +126,17 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
 
   const clean = useMemo(() => cleanSections(sections), [sections])
   const footer = { org: brand.org, address: footerAddress(settings), sender: null }
-  const html = useMemo(() => renderNewsletter({ subject: subject || '(no subject)', preheader, sections: clean }, footer, null).html, [subject, preheader, clean, footer.org, footer.address]) // eslint-disable-line react-hooks/exhaustive-deps
-  const problem = draftProblem({ subject, sections: clean })
+  const html = useMemo(() => layout === 'weekly'
+    ? (weeklyData ? renderWeekly(subject || '(no subject)', preheader, cleanWeekly(weekly), weeklyData, { venueId: previewVenue || null, unsubscribeUrl: null }).html : '<p style="font-family:Arial;padding:20px;color:#666">Loading your sessions…</p>')
+    : renderNewsletter({ subject: subject || '(no subject)', preheader, sections: clean }, footer, null).html,
+  [layout, weekly, weeklyData, previewVenue, subject, preheader, clean, footer.org, footer.address]) // eslint-disable-line react-hooks/exhaustive-deps
+  const problem = layout === 'weekly' ? (weeklyData ? weeklyProblem(subject, cleanWeekly(weekly), weeklyData) : 'Loading your sessions…') : draftProblem({ subject, sections: clean })
   const q = quietHours(settings.messaging)
 
   const flash = (ok: boolean, text: string) => setNote({ ok, text })
   async function save(next: 'draft' | 'scheduled' = status === 'scheduled' ? 'scheduled' : 'draft', scheduled?: string | null): Promise<string | null> {
     const db = sb(); const hq = await currentHq(db)
-    const row = { name: (subject.trim() || 'Newsletter').slice(0, 150), subject: subject.trim(), preheader: preheader.trim(), sections: clean, audience, channels: ['email'], status: next, scheduled_at: next === 'scheduled' ? scheduled ?? null : null }
+    const row = { name: (subject.trim() || 'Newsletter').slice(0, 150), subject: subject.trim(), preheader: preheader.trim(), sections: layout === 'weekly' ? [] : clean, layout, content: layout === 'weekly' ? cleanWeekly(weekly) : {}, audience, channels: ['email'], status: next, scheduled_at: next === 'scheduled' ? scheduled ?? null : null }
     if (id) {
       const { error } = await db.from('impact_campaigns').update(row).eq('id', id).eq('hq_id', hq)
       if (error) throw new Error(error.message)
@@ -135,13 +159,23 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
     if (d.sections?.length) setSections(d.sections.map(s => ({ ...emptySection(), ...s })))
     flash(true, 'Drafted from your facts. Read it through — nothing is sent until you press Send.')
   })
+  const aiWeekly = () => run('ai', async () => {
+    const d = await draftWeekly()
+    setWeekly(w => ({ ...w,
+      heroHeadline: d.heroHeadline || w.heroHeadline, intro: d.intro || w.intro, closing: d.closing || w.closing,
+      spotlightHeadline: d.spotlightHeadline || w.spotlightHeadline, partnerId: d.partnerId ?? w.partnerId, reviewId: d.reviewId ?? w.reviewId,
+      subjects: d.subjects.length ? d.subjects : w.subjects }))
+    if (d.subjects[0] && !subject.trim()) setSubject(d.subjects[0])
+    if (d.preheader && !preheader.trim()) setPreheader(d.preheader)
+    flash(true, 'Written from your venues, partners, reviews and brand voice. Photos are yours to choose. Read it through: nothing is sent until you press Send.')
+  })
   const aiSection = (i: number) => run(`ai${i}`, async () => {
     const d = await draftNewsletter(angle, { index: i, current: clean[i] ?? sections[i], others: sections.filter((_, j) => j !== i).map(s => s.headline).filter(Boolean) }, focusDate || null)
     setSections(ss => ss.map((s, j) => (j === i ? { ...s, headline: d.headline ?? s.headline, body: d.body ?? s.body } : s)))
   })
   const test = () => run('test', async () => {
     const saved = await save()
-    const r = await impactFetch('/api/impact/comms/campaign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test', id: saved }) })
+    const r = await impactFetch('/api/impact/comms/campaign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test', id: saved, previewVenue: layout === 'weekly' ? previewVenue || null : null }) })
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'The test couldn’t be sent.')
     flash(true, `Test sent to ${j.to}.`)
@@ -182,7 +216,21 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 14, alignItems: 'start' }}>
         {/* ── Left: content ── */}
         <div style={{ display: 'grid', gap: 12 }}>
-          <Card style={{ padding: 14 }}>
+          {!id && <Card style={{ padding: 14 }}>
+            <span style={formLabel}>Kind of newsletter</span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {([['weekly', 'Weekly newsletter (full)'], ['sections', 'Simple sections']] as const).map(([k, l]) => <button key={k} onClick={() => setLayout(k)} style={{ background: layout === k ? TP_DARK : '#F7F5F2', color: layout === k ? '#fff' : '#5B554F', border: 'none', borderRadius: 999, padding: '7px 13px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer' }}>{l}</button>)}
+            </div>
+          </Card>}
+
+          {layout === 'weekly' && <Card style={{ padding: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}><Sparkles size={14} style={{ color: TP_RED }} /><span style={{ fontSize: 12.5, fontWeight: 900, color: TP_DARK }}>Weekly newsletter (full)</span></div>
+            <div style={{ fontSize: 11.5, color: '#6B6560', marginBottom: 8 }}>The AI writes the subject ideas, preview line, headline, intro, spotlight headline and closing from your venues, partners and reviews, in your brand voice. It can pick a review and a partner, but never writes a quote, a session or a figure: those come from your records.</div>
+            <button onClick={aiWeekly} disabled={!!busy} style={{ ...buttonSecondary, opacity: busy ? 0.6 : 1 }}><Sparkles size={13} /> {busy === 'ai' ? 'Writing…' : weekly.intro ? 'Rewrite the words with AI' : 'Write it with AI'}</button>
+            {weeklyErr && <div role="alert" style={{ fontSize: 12, color: TP_RED, fontWeight: 700, marginTop: 6 }}>{weeklyErr}</div>}
+          </Card>}
+
+          {layout === 'sections' && <Card style={{ padding: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}><Sparkles size={14} style={{ color: TP_RED }} /><span style={{ fontSize: 12.5, fontWeight: 900, color: TP_DARK }}>Draft with AI</span></div>
             <div style={{ fontSize: 11.5, color: '#6B6560', marginBottom: 8 }}>Written from your real sessions, venues, booklet week, welcome pack and key dates, in your brand voice (Settings → Messaging). It never names a child or makes claims that aren’t in your records.</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -190,14 +238,24 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
             </div>
             {angle === 'date_push' && <label style={{ display: 'block', marginBottom: 8 }}><span style={formLabel}>The date to push (optional)</span><input type="date" value={focusDate} onChange={e => setFocusDate(e.target.value)} style={{ ...formField, maxWidth: 200 }} /></label>}
             <button onClick={aiAll} disabled={!!busy} style={{ ...buttonSecondary, opacity: busy ? 0.6 : 1 }}><Sparkles size={13} /> {busy === 'ai' ? 'Drafting…' : clean.length ? 'Replace with an AI draft' : 'Write the whole newsletter'}</button>
-          </Card>
+          </Card>}
 
           <Card style={{ padding: 14 }}>
             <label style={{ display: 'block' }}><span style={formLabel}>Subject</span><input value={subject} maxLength={LIMITS.subject} onChange={e => setSubject(e.target.value)} style={formField} placeholder="What’s on this weekend" /></label>
+            {layout === 'weekly' && weekly.subjects.length > 0 && <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
+              {weekly.subjects.map(s => <button key={s} onClick={() => setSubject(s)} style={{ background: subject === s ? TP_DARK : '#F7F5F2', color: subject === s ? '#fff' : '#5B554F', border: 'none', borderRadius: 999, padding: '5px 10px', fontSize: 11, fontWeight: 800, cursor: 'pointer' }}>{s}</button>)}
+            </div>}
             <label style={{ display: 'block', marginTop: 10 }}><span style={formLabel}>Preheader (the preview line under the subject)</span><input value={preheader} maxLength={LIMITS.preheader} onChange={e => setPreheader(e.target.value)} style={formField} /></label>
           </Card>
 
-          {sections.map((s, i) => (
+          {layout === 'weekly' && <>
+            <WeeklyEditor content={weekly} onChange={setWeekly} data={weeklyData} />
+            {weeklyData && <ThisWeekend today={weeklyData.today} partners={weeklyData.partners.map(p => ({ id: p.id, name: p.name }))} onChanged={refreshWeekly} />}
+            <Partners onChanged={refreshWeekly} />
+            {weeklyData && <Reviews venues={weeklyData.venues.map(v => ({ id: v.id, name: v.name }))} onChanged={refreshWeekly} />}
+          </>}
+
+          {layout === 'sections' && sections.map((s, i) => (
             <Card key={i} style={{ padding: 14 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                 <span style={{ fontSize: 11, fontWeight: 900, color: '#8A847E', flex: 1 }}>SECTION {i + 1}</span>
@@ -227,7 +285,7 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
               </details>
             </Card>
           ))}
-          {sections.length < LIMITS.sections && <button onClick={() => setSections(ss => [...ss, emptySection()])} style={{ ...buttonSecondary, justifyContent: 'center', borderStyle: 'dashed' }}><Plus size={13} /> Add a section</button>}
+          {layout === 'sections' && sections.length < LIMITS.sections && <button onClick={() => setSections(ss => [...ss, emptySection()])} style={{ ...buttonSecondary, justifyContent: 'center', borderStyle: 'dashed' }}><Plus size={13} /> Add a section</button>}
 
           <Card style={{ padding: 14 }}>
             <span style={formLabel}>Who it’s for</span>
@@ -252,6 +310,8 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
               <button onClick={() => setView('desktop')} aria-label="Desktop" style={{ ...buttonSecondary, padding: '4px 8px', background: view === 'desktop' ? '#F0EBE5' : '#fff' }}><Monitor size={13} /></button>
             </div>
             <div style={{ fontSize: 11.5, color: '#6B6560', marginBottom: 6 }}><b style={{ color: TP_DARK }}>{subject || '(no subject)'}</b>{preheader ? ` — ${preheader}` : ''}</div>
+            {layout === 'weekly' && weeklyData && <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6 }}><span style={{ ...formLabel, marginBottom: 0 }}>Preview as a family at</span>
+              <select value={previewVenue} onChange={e => setPreviewVenue(e.target.value)} style={{ ...formField, width: 'auto', fontSize: 11.5, padding: '4px 6px' }}><option value="">No home venue</option>{weeklyData.venues.filter(v => v.status !== 'paused').map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>}
             <div style={{ display: 'flex', justifyContent: 'center', background: '#F4F2EF', borderRadius: 10, padding: 8 }}>
               <iframe title="Newsletter preview" sandbox="" srcDoc={html} style={{ width: view === 'mobile' ? 375 : '100%', maxWidth: '100%', height: 560, border: '1px solid #E7E2DC', borderRadius: view === 'mobile' ? 18 : 6, background: '#fff' }} />
             </div>

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { serviceDb } from '@/lib/impact/invite-send'
-import { claimCampaign, continueSend, type CampaignRow, type OrgRow } from '@/lib/impact/comms-server'
+import { claimCampaign, continueSend, type CampaignRow, type OrgRow, CAMPAIGN_COLS } from '@/lib/impact/comms-server'
 import { runAutomations } from '@/lib/impact/automation-server'
 import { inQuietHours, quietHours } from '@/lib/impact/comms-settings'
 import { moduleOn } from '@/lib/impact/org'
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     for (const org of orgs) {
       const quiet = inQuietHours(at, quietHours(org.settings?.messaging))
       const line: Record<string, unknown> = { org: org.slug, quiet }
-      const { data: sending } = await db.from('impact_campaigns').select('id, hq_id, status, subject, preheader, sections, audience, scheduled_at').eq('hq_id', org.hq_id).eq('status', 'sending').limit(10)
+      const { data: sending } = await db.from('impact_campaigns').select(CAMPAIGN_COLS).eq('hq_id', org.hq_id).eq('status', 'sending').limit(10)
       const { data: due } = quiet ? { data: [] } : await db.from('impact_campaigns').select('id').eq('hq_id', org.hq_id).eq('status', 'scheduled').lte('scheduled_at', at.toISOString()).order('scheduled_at').limit(10)
       if (dry) {
         line.newslettersSending = sending?.length ?? 0

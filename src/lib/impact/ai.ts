@@ -49,3 +49,11 @@ export async function draftNewsletter(angle: AngleId, target?: { index: number; 
   if (!res.ok || !data?.draft) throw new Error(data?.error || 'AI unavailable')
   return data.draft as NewsletterAiDraft
 }
+
+/** "Weekly newsletter (full)": the words around this week's records, checked on the server. */
+export async function draftWeekly(): Promise<import('./weekly').WeeklyAiDraft> {
+  const res = await impactFetch('/api/ai/impact', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feature: 'newsletter', angle: 'weekly_full' }) })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data?.weekly) throw new Error(data?.error || 'AI unavailable')
+  return data.weekly
+}

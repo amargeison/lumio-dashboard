@@ -14,6 +14,8 @@ import { planRecipients, runBatches, countStatuses, type OutEmail } from './camp
 import { unsubscribeToken, verifiedSender } from './comms-rules'
 import { impactReplyTo } from './inbound'
 import { cleanSections, footerAddress, renderNewsletter, type NewsletterDraft } from './newsletter'
+import { cleanWeekly, renderWeekly, weeklyProblem, type WeeklyData } from './weekly'
+import { loadWeeklyData } from './weekly-server'
 import { brandFor, type ImpactOrgSettings } from './org'
 import { addDays } from './comms-settings'
 import type { NewsletterFacts } from './ai-prompt'
@@ -103,6 +105,8 @@ export interface Mailer {
   replyTo: string | null
   /** One email per family: its own unsubscribe link. */
   build: (f: AudienceFamily, d: NewsletterDraft) => OutEmail
+  /** One email per family from any renderer, with the family's own unsubscribe link. */
+  buildWith: (f: AudienceFamily, subject: string, render: (unsubscribeUrl: string) => { html: string; text: string }) => OutEmail
   send: (batch: OutEmail[]) => Promise<{ ids: (string | null)[] } | { error: string }>
 }
 
@@ -119,11 +123,12 @@ export async function mailerFor(org: OrgRow): Promise<Mailer | { error: string }
   const from = `${brand.org.replace(/["<>\\]/g, '')} <${address}>`
   const replyTo = impactReplyTo(org.slug)
   const footer = { org: brand.org, address: footerAddress(org.settings ?? {}), sender: address }
-  const build = (f: AudienceFamily, d: NewsletterDraft): OutEmail => {
+  const buildWith: Mailer['buildWith'] = (f, subject, render) => {
     const unsubscribe = `${SITE}/api/impact/unsubscribe?t=${encodeURIComponent(unsubscribeToken(f.id, secret))}`
-    const { html, text } = renderNewsletter(d, footer, unsubscribe)
-    return { to: (f.email ?? '').trim(), subject: d.subject, html, text, headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
+    const { html, text } = render(unsubscribe)
+    return { to: (f.email ?? '').trim(), subject, html, text, headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
   }
+  const build = (f: AudienceFamily, d: NewsletterDraft): OutEmail => buildWith(f, d.subject, u => renderNewsletter(d, footer, u))
   const resend = key && !dry ? new (await import('resend')).Resend(key) : null
   const send: Mailer['send'] = async batch => {
     if (!resend) return { ids: batch.map(() => `dry_${crypto.randomUUID()}`) }
@@ -132,10 +137,11 @@ export async function mailerFor(org: OrgRow): Promise<Mailer | { error: string }
     const ids = ((data as { data?: { id?: string }[] } | null)?.data ?? []).map(x => x?.id ?? null)
     return { ids: batch.map((_, i) => ids[i] ?? null) }
   }
-  return { from, replyTo, build, send }
+  return { from, replyTo, build, buildWith, send }
 }
 
-export interface CampaignRow { id: string; hq_id: string; status: string; subject: string | null; preheader: string | null; sections: unknown; audience: unknown; scheduled_at: string | null }
+export interface CampaignRow { id: string; hq_id: string; status: string; subject: string | null; preheader: string | null; sections: unknown; audience: unknown; scheduled_at: string | null; layout?: string | null; content?: unknown }
+export const CAMPAIGN_COLS = 'id, hq_id, status, subject, preheader, sections, audience, scheduled_at, layout, content'
 
 /**
  * Sends (or carries on sending) one newsletter with the service role. The campaign must
@@ -153,7 +159,17 @@ export async function continueSend(service: SupabaseClient, org: OrgRow, c: Camp
   const mailer = await mailerFor(org)
   if ('error' in mailer) return fail(mailer.error)
   const draft: NewsletterDraft = { subject: (c.subject ?? '').trim(), preheader: (c.preheader ?? '').trim(), sections: cleanSections(c.sections) }
-  if (!draft.subject || !draft.sections.length) return fail('This newsletter has no subject or no sections.')
+  // The weekly newsletter reads this week's sessions, reviews and partners once, as it
+  // sends, with public copies of its images; each family's email adds their own venue.
+  let render: (f: AudienceFamily) => OutEmail = f => mailer.build(f, draft)
+  if (c.layout === 'weekly') {
+    const content = cleanWeekly(c.content)
+    let weekly: WeeklyData
+    try { weekly = await loadWeeklyData(service, org, ukToday(), 'public', content) } catch (e) { return fail(`This week’s sessions couldn’t be read: ${e instanceof Error ? e.message : e}`) }
+    const problem = weeklyProblem(draft.subject, content, weekly)
+    if (problem) return fail(problem)
+    render = f => mailer.buildWith(f, draft.subject, u => renderWeekly(draft.subject, draft.preheader, content, weekly, { venueId: f.community_venue_id ?? null, unsubscribeUrl: u }))
+  } else if (!draft.subject || !draft.sections.length) return fail('This newsletter has no subject or no sections.')
 
   const data = await loadAudienceData(service, org.hq_id)
   const { count: existing } = await service.from('impact_campaign_recipients').select('id', { count: 'exact', head: true }).eq('campaign_id', c.id).eq('hq_id', org.hq_id)
@@ -168,7 +184,7 @@ export async function continueSend(service: SupabaseClient, org: OrgRow, c: Camp
   const { data: queued, error: qErr } = await service.from('impact_campaign_recipients').select('id, family_id').eq('campaign_id', c.id).eq('hq_id', org.hq_id).eq('status', 'queued').order('id').limit(max + 1)
   if (qErr) return fail(qErr.message)
   const families = new Map(data.families.map(f => [f.id, f]))
-  const run = await runBatches({ queued: (queued ?? []) as { id: string; family_id: string | null }[], families, render: f => mailer.build(f, draft), send: mailer.send, max })
+  const run = await runBatches({ queued: (queued ?? []) as { id: string; family_id: string | null }[], families, render, send: mailer.send, max })
   const now = new Date().toISOString()
   for (const u of run.updates) {
     await service.from('impact_campaign_recipients').update({ status: u.status, provider_id: u.provider_id ?? null, error: u.error ?? null, skip_reason: u.skip_reason ?? null, sent_at: u.sent_at ?? null, updated_at: now }).eq('id', u.id).eq('hq_id', org.hq_id)
@@ -187,6 +203,6 @@ export async function continueSend(service: SupabaseClient, org: OrgRow, c: Camp
 /** Claims a draft or scheduled newsletter for sending: one update, so only one caller wins. */
 export async function claimCampaign(service: SupabaseClient, hqId: string, id: string, from: ('draft' | 'scheduled')[]): Promise<CampaignRow | null> {
   const { data } = await service.from('impact_campaigns').update({ status: 'sending', updated_at: new Date().toISOString() })
-    .eq('id', id).eq('hq_id', hqId).in('status', from).select('id, hq_id, status, subject, preheader, sections, audience, scheduled_at').maybeSingle()
+    .eq('id', id).eq('hq_id', hqId).in('status', from).select(CAMPAIGN_COLS).maybeSingle()
   return (data as CampaignRow | null) ?? null
 }
