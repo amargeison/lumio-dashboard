@@ -16,7 +16,7 @@ import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 9px', fontSize: 11 }
 const TONE: Record<MemberStatus, 'green' | 'amber' | 'grey' | 'red'> = { active: 'green', invited: 'amber', expired: 'red', revoked: 'grey' }
-const ROLE_LABEL = { coach: 'Coach', parent: 'Parent', school: 'School', admin: 'Lumio admin' }
+const ROLE_LABEL = { coach: 'Coach', parent: 'Parent', school: 'School', admin: 'Lumio admin', website: 'Website editor' }
 
 async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await impactFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -119,8 +119,8 @@ export function BulkInvite({ families, lines, onDone }: {
 }
 
 // Settings → People.
-const ROLE_ORDER = ['admin', 'coach', 'parent', 'school'] as const
-const GROUP_LABEL = { admin: 'Lumio admins', coach: 'Coaches', parent: 'Parents', school: 'Schools' }
+const ROLE_ORDER = ['admin', 'coach', 'parent', 'school', 'website'] as const
+const GROUP_LABEL = { admin: 'Lumio admins', coach: 'Coaches', parent: 'Parents', school: 'Schools', website: 'Website editors' }
 
 export default function MembersCard() {
   const { actingAsAdmin } = useImpact()

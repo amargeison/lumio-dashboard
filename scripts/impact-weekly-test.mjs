@@ -1,8 +1,9 @@
 // The weekly newsletter and the image pipeline, end to end against a running app, with
 // real sessions. Two throwaway orgs (A and B), a coach of A; everything is deleted at the
 // end, files included. Touches no real org. Email is never sent: run the server with
-//   IMPACT_COMMS_DRY=on IMPACT_COMMS_DRY_USAGE='{"daily":99,"monthly":10}' IMPACT_NEWSLETTER_SENDING_OFF=weeklytest-off
-// (one email left today, and one org with sending switched off), then:
+//   IMPACT_COMMS_DRY=on IMPACT_COMMS_DRY_USAGE='{"daily":74,"monthly":10}' IMPACT_SENDING_OFF=weeklytest-off
+// (74 used: one email left today for bulk email after the 25 kept back, and one org with
+// sending switched off), then:
 //   BASE=http://localhost:3077 node scripts/impact-weekly-test.mjs
 // With AI=on it also makes one real "Weekly newsletter (full)" AI call (a few pence).
 
@@ -178,9 +179,10 @@ async function main() {
   ok('a spotlight on the partner already shown as the * note is refused', r.status === 400 && /already shown as the \* note/.test(e), e)
   ok('…and stays a draft', (await admin.from('impact_campaigns').select('status').eq('id', dup.id).single()).data.status === 'draft')
 
-  console.log('Email allowance (simulated: 1 email left today) and the sending switch')
+  console.log('Email allowance (simulated: 74 of 100 used, 25 kept back, so 1 left for bulk) and the sending switch')
+  const started = new Date(Date.now() - 60_000).toISOString()
   const st = await json(await A.api('/api/impact/settings/status'))
-  ok('Integrations shows the account’s allowance', st.allowance?.daily?.used === 99 && st.allowance.daily.limit === 100 && st.allowance.monthly.limit === 3000, JSON.stringify(st.allowance))
+  ok('Integrations shows the account’s allowance', st.allowance?.daily?.used === 74 && st.reserve?.daily === 25 && st.reserve?.monthly === 300 && st.allowance.daily.limit === 100 && st.allowance.monthly.limit === 3000, JSON.stringify(st.allowance))
   ok('Integrations says A may send', st.newsletterSending === true)
   const E = await hq('e', { newsletter: { registerUrl: 'https://example.org/register' } })
   await admin.from('tp_families').insert([1, 2].map(n => ({ hq_id: E.id, guardian_name: `E${n} ${tag}`, email: `e${n}-${tag}@lumio.test`, consent_data: true, consent_at: new Date().toISOString(), opt_in_email: true })))
@@ -189,7 +191,7 @@ async function main() {
   const { data: big } = await E.db.from('impact_campaigns').insert({ hq_id: E.id, kind: 'newsletter', name: 'Big', subject: 'FUN 🎾', layout: 'weekly', content: { intro: 'Come and play.' }, sections: [], audience: { kind: 'all', id: null }, channels: ['email'], status: 'draft' }).select('id').single()
   r = await E.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'send', id: big.id }) })
   e = (await json(r)).error ?? ''
-  ok('2 families with 1 email left: refused whole, with a clear message', r.status === 429 && e.startsWith('Not sent: this newsletter would go to 2 families, but the email account has 1 of today’s 100 emails left') && e.includes('Nothing was sent'), e)
+  ok('2 families with 1 email left: refused whole, with a clear message', r.status === 429 && e.startsWith('Not sent: this newsletter would go to 2 families, but only 1 of today’s 100 emails are left for newsletters') && e.includes('kept for sign-in codes') && e.includes('Nothing was sent'), e)
   ok('…nothing queued or sent, still a draft', (await admin.from('impact_campaign_recipients').select('id').eq('campaign_id', big.id)).data.length === 0 && (await admin.from('impact_campaigns').select('status').eq('id', big.id).single()).data.status === 'draft')
   r = await E.api('/api/impact/comms/campaign', { method: 'POST', body: JSON.stringify({ action: 'test', id: big.id }) })
   ok('a test (1 email) still fits', r.status === 200, JSON.stringify(await json(r)))
@@ -213,8 +215,8 @@ async function main() {
 
   // The scheduler's send path (continueSend), called directly with the same rules (never the live cron route).
   process.env.IMPACT_COMMS_DRY = 'on'
-  process.env.IMPACT_NEWSLETTER_SENDING_OFF = 'weeklytest-off'
-  process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":99,"monthly":10}'
+  process.env.IMPACT_SENDING_OFF = 'weeklytest-off'
+  process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":74,"monthly":10}'
   await import('../tests/impact/brackenmoor.mjs')
   const CS = await import('../src/lib/impact/comms-server.ts')
   const orgOf = async h => (await admin.from('impact_orgs').select('hq_id, slug, settings').eq('hq_id', h).single()).data
@@ -225,6 +227,35 @@ async function main() {
   res = await CS.continueSend(admin, await orgOf(E.id), claimed)
   ok('scheduler path: over the allowance refused whole, nothing queued', res.sent === 0 && /^Not sent: this newsletter would go to 2 families/.test(res.error ?? '') && (await admin.from('impact_campaign_recipients').select('id').eq('campaign_id', big.id)).data.length === 0, JSON.stringify(res))
   ok('…the newsletter shows why', /^Not sent/.test((await admin.from('impact_campaigns').select('error').eq('id', big.id).single()).data.error ?? ''))
+
+  console.log('Automations: the same allowance check, whole runs only, retried next day')
+  const AS = await import('../src/lib/impact/automation-server.ts')
+  await admin.from('impact_automations').insert({ hq_id: E.id, kind: 'welcome', enabled: true, config: { since: started } })
+  const dryRun = await AS.runAutomations(admin, await orgOf(E.id), { dry: true })
+  ok('dry run: 2 welcomes due, and it says they’d be held', dryRun.would?.length === 2 && /^Held: 2 automation emails due, but only 1/.test(dryRun.held?.reason ?? ''), JSON.stringify(dryRun))
+  let run = await AS.runAutomations(admin, await orgOf(E.id), { dry: false })
+  ok('over the allowance: none sent, held with why and until when', run.sent === 0 && run.failed === 0 && /kept for sign-in codes/.test(run.held?.reason ?? '') && !!run.held?.until && Date.parse(run.held.until) > Date.now(), JSON.stringify(run))
+  ok('…nothing claimed or logged as sent (never a partial batch)', (await admin.from('impact_automation_sends').select('id').eq('hq_id', E.id).neq('status', 'skipped')).data.length === 0 && (await admin.from('impact_messages').select('id').eq('hq_id', E.id)).data.length === 0)
+  process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":0,"monthly":0}'
+  run = await AS.runAutomations(admin, await orgOf(E.id), { dry: false })
+  ok('…and stays held until the next day, even if the count drops', run.sent === 0 && !!run.held, JSON.stringify(run))
+  const F = await hq('f', {})
+  await admin.from('tp_families').insert({ hq_id: F.id, guardian_name: `F ${tag}`, email: `f-${tag}@lumio.test`, consent_data: true, consent_at: new Date().toISOString(), opt_in_email: true })
+  await admin.from('impact_automations').insert({ hq_id: F.id, kind: 'welcome', enabled: true, config: { since: started } })
+  process.env.IMPACT_COMMS_DRY_USAGE = '{"daily":74,"monthly":10}'
+  run = await AS.runAutomations(admin, await orgOf(F.id), { dry: false })
+  ok('a run that fits (1 due, 1 left) goes as normal (dry server: nothing really sent)', run.sent === 1 && !run.held, JSON.stringify(run))
+
+  console.log('Automations: the sending switch (IMPACT_SENDING_OFF) covers them too')
+  await admin.from('tp_families').insert({ hq_id: D.id, guardian_name: `D2 ${tag}`, email: `d2-${tag}@lumio.test`, consent_data: true, consent_at: new Date().toISOString(), opt_in_email: true })
+  await admin.from('impact_automations').insert({ hq_id: D.id, kind: 'welcome', enabled: true, config: { since: started } })
+  run = await AS.runAutomations(admin, await orgOf(D.id), { dry: false })
+  ok('switched-off org: automations send nothing and record nothing, and say why', run.sendingOff === true && run.sent === 0 && /switched off/.test(run.held?.reason ?? '') && (await admin.from('impact_automation_sends').select('id').eq('hq_id', D.id)).data.length === 0, JSON.stringify(run))
+  ok('…its dry run says so too', (await AS.runAutomations(admin, await orgOf(D.id), { dry: true })).sendingOff === true)
+  r = await D.api('/api/impact/comms/automations', { method: 'POST', body: JSON.stringify({ action: 'test', kind: 'welcome', step: 'instant' }) })
+  const at = await json(r)
+  ok('…but "Send me a test" for an automation still works, to the HQ only', r.status === 200 && at.to === D.email, JSON.stringify(at))
+  ok('a coach can’t send an automation test', (await C.api('/api/impact/comms/automations', { method: 'POST', body: JSON.stringify({ action: 'test', kind: 'welcome' }) })).status === 403)
 
   if (process.env.AI === 'on') {
     console.log('AI: Weekly newsletter (full)')

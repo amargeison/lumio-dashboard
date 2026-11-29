@@ -370,7 +370,7 @@ export async function POST(req: NextRequest) {
       trackSportsEvent(supabaseUserId, sport, 'login', 'demo_signup', {
         email: normalisedEmail,
         ua: req.headers.get('user-agent') || null,
-        ip: req.headers.get('x-forwarded-for') || null,
+        ip: clientIp(req.headers),
       }).catch(() => {})
     }
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { clientIp } from '@/lib/rate-limit'
 import { createClient } from '@supabase/supabase-js'
 import { createHash } from 'node:crypto'
 
@@ -16,13 +17,10 @@ const HASH_SALT = 'lumio-waitlist-v1'
 // waitlist. If we ever see abuse we swap to a Supabase-backed counter.
 const rateBuckets = new Map<string, { count: number; windowStart: number }>()
 
+// The visitor's address as nginx saw it (Cloudflare's real-IP applied there): never the
+// first X-Forwarded-For entry or CF-Connecting-IP, which a client can set itself.
 function pickIp(req: NextRequest): string {
-  const xff = req.headers.get('x-forwarded-for') ?? ''
-  const first = xff.split(',')[0]?.trim()
-  if (first) return first
-  return req.headers.get('x-real-ip')
-    || req.headers.get('cf-connecting-ip')
-    || 'unknown'
+  return clientIp(req.headers)
 }
 
 function hashIp(ip: string): string {

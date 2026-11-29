@@ -17,7 +17,7 @@
 // Standard portal zoom 0.9 — sidebar compensates with calc(100vh / 0.9).
 
 import React, { use, useEffect, useState } from 'react'
-import { Heart, LayoutDashboard, School, Smartphone, ClipboardList, Users, LogOut, BarChart3, MapPin, ShieldCheck, Send, Share2, Package, Settings, PoundSterling, CalendarDays, BookOpen, Pin, PinOff, TrendingUp, Landmark, Target, HeartHandshake } from 'lucide-react'
+import { Heart, LayoutDashboard, School, Smartphone, ClipboardList, Users, LogOut, BarChart3, MapPin, ShieldCheck, Send, Share2, Package, Settings, PoundSterling, CalendarDays, BookOpen, Pin, PinOff, TrendingUp, Landmark, Target, HeartHandshake, Globe } from 'lucide-react'
 import { TP_RED, TP_DARK, TP_BLACK, TP_PAPER } from '@/data/tenproject/demo-data'
 import { isDemoSlug } from '@/lib/config/demo-slugs'
 import { ImpactDataProvider, useImpact, type ImpactBrand, type ImpactCopy, type ImpactPortalContext } from '@/app/tenproject/[slug]/_components/ImpactDataContext'
@@ -34,6 +34,7 @@ import ParentApp from '@/app/tenproject/[slug]/_components/ParentApp'
 import { CoachView, TenorView, type CoachSection, type TenorSection } from '@/app/tenproject/[slug]/_components/RegisterViews'
 import { useCommsUnread } from '@/app/tenproject/[slug]/_components/LiveComms'
 import { CoachMessages } from '@/app/tenproject/[slug]/_components/CoachMessages'
+import WebsiteTab from '@/app/tenproject/[slug]/_components/WebsiteTab'
 
 // Roles offered by SportsDemoGate's wizard (it wants emoji icons). Mirrors
 // rolesFor() below one-for-one; that keeps the lucide icons the chrome uses.
@@ -104,6 +105,7 @@ const SECTION_HEADERS: Record<string, Record<string, { title: string; sub: strin
     social: { title: 'Social', sub: 'Plan, schedule, publish and measure across every channel' },
     leads: { title: 'Leads', sub: 'Schools and funders, from first contact to partnered' },
     equipment: { title: 'Equipment & Kit', sub: 'Everything across venues, school bags and welcome-pack stock — edit inline, restock in one click' },
+    website: { title: 'Website', sub: 'Edit your website’s pages, preview them, and publish. Nothing changes on the live site until you press Publish' },
     network: { title: 'PE & School Sport Partnership Network', sub: 'Which schools are on track to qualify for the new funding — readiness, key dates and the latest DfE guidance, in one place' },
     settings: { title: 'Settings', sub: 'Organisation, branding, integrations, comms and data' },
   },
@@ -386,6 +388,7 @@ function ImpactPortalInner({ session, slug, onSignOut, lockTo, switchTo }: { ses
       { group: 'ENGAGE', items: [
         { id: 'comms', label: 'Communications', icon: Send },
         { id: 'social', label: 'Social', icon: Share2 },
+        { id: 'website', label: 'Website', icon: Globe },
       ] },
       { group: 'GROWTH', items: [
         { id: 'leads', label: 'Leads', icon: Target },
@@ -602,6 +605,18 @@ function PortalAt({ slug }: { slug: string }) {
             <button onClick={signOutToLogin} style={{ marginTop: 14, background: 'none', border: 'none', color: TP_RED, fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>Sign out</button>
           </div>
         </div>
+      )
+    }
+    if (m.role === 'website') {
+      // A website editor: the Website section only, nothing else of the org.
+      return (
+        <ImpactDataProvider value={ctx}>
+          <div style={{ background: TP_DARK, height: 52, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', boxSizing: 'border-box' }}>
+            <span style={{ color: '#fff', fontSize: 13, fontWeight: 800 }}>{ctx.brand.org} · Website</span>
+            <button onClick={signOutToLogin} style={{ background: 'none', border: 'none', color: '#C9C4BE', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Sign out</button>
+          </div>
+          <div style={{ background: TP_PAPER, minHeight: 'calc(100vh - 52px)', padding: 16 }}><WebsiteTab /></div>
+        </ImpactDataProvider>
       )
     }
     if (m.role === 'parent') {

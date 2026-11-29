@@ -20,7 +20,7 @@ export const maxDuration = 300
 //                           scheduled one) for sending, works out the audience now,
 //                           and sends up to 1,000; anything left is finished by the
 //                           scheduler on its next run. Refused, with nothing sent, if
-//                           the org's sending is switched off (IMPACT_NEWSLETTER_SENDING_OFF)
+//                           the org's sending is switched off (IMPACT_SENDING_OFF)
 //                           or it would go over the email account's allowance.
 // The browser saves drafts and schedules them itself (RLS + the impact_campaign_guard
 // trigger stop it marking anything sending or sent). Only this route and the scheduler,

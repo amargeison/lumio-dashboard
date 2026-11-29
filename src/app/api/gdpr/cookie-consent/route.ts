@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { clientIp } from '@/lib/rate-limit'
 import { createClient } from '@supabase/supabase-js'
 
 function getSupabase() {
@@ -12,8 +13,7 @@ export async function POST(request: NextRequest) {
   const supabase = getSupabase()
   try {
     const body = await request.json()
-    const forwarded = request.headers.get('x-forwarded-for')
-    const ip = forwarded ? forwarded.split(',')[0] : 'unknown'
+    const ip = clientIp(request.headers)
 
     // Hash the IP — never store raw IPs (GDPR compliant)
     const ipHash = await hashString(ip)

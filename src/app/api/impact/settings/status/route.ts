@@ -3,7 +3,7 @@ import { impactHq } from '@/lib/impact/import-auth'
 import { serviceDb } from '@/lib/impact/invite-send'
 import { verifiedSender } from '@/lib/impact/comms-rules'
 import { smsOn, type ImpactOrgSettings } from '@/lib/impact/org'
-import { emailAllowance } from '@/lib/impact/email-quota'
+import { emailAllowance, RESERVE } from '@/lib/impact/email-quota'
 import { sendingAllowed } from '@/lib/impact/comms-server'
 
 export const runtime = 'nodejs'
@@ -69,6 +69,7 @@ export async function GET() {
     erase: process.env.IMPACT_ERASE === 'on',
     // Counts for the whole Resend account (Coach, Impact and Lumio's other services), not just this org.
     allowance: await emailAllowance(),
+    reserve: RESERVE,
     newsletterSending: sendingAllowed(org.slug as string),
   })
 }

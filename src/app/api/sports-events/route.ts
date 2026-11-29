@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { clientIp } from '@/lib/rate-limit'
 import { trackSportsEvent, trackSportsLogin } from '@/lib/sports-events'
 
 export async function POST(req: NextRequest) {
@@ -7,7 +8,7 @@ export async function POST(req: NextRequest) {
     const { type, userId, sport, event_type, event_name, metadata, user_agent } = body
 
     if (type === 'login') {
-      const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || undefined
+      const ip = clientIp(req.headers)
       await trackSportsLogin(userId || null, sport, ip, user_agent)
       return NextResponse.json({ ok: true })
     }

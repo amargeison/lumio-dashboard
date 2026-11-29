@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { clientIp } from '@/lib/rate-limit'
 import { createClient } from '@supabase/supabase-js'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
@@ -72,10 +73,8 @@ export async function GET(request: NextRequest) {
   const nextPath = safeNextPath(nextRaw, publicOrigin)
   const cleanTarget = new URL(nextPath, publicOrigin)
 
-  const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-                ?? request.headers.get('x-real-ip')
-                ?? 'unknown'
-  console.log('[pwa-consume] hit ' + JSON.stringify({ hasToken: !!token, hasNext: !!nextRaw && nextRaw !== '/', ip: clientIp }))
+  const ip = clientIp(request.headers)
+  console.log('[pwa-consume] hit ' + JSON.stringify({ hasToken: !!token, hasNext: !!nextRaw && nextRaw !== '/', ip }))
 
   if (!token) return NextResponse.redirect(cleanTarget)
 

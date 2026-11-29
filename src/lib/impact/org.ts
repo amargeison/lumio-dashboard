@@ -136,6 +136,7 @@ export function impactModules(brand: ImpactBrand): ImpactModule[] {
     { id: 'tenors', label: brand.volunteers, desc: `Volunteer ${brand.volunteers.toLowerCase()} — and the ${brand.volunteer} view` },
     { id: 'comms', label: 'Communications', desc: 'Inbox, newsletters, automations, audiences' },
     { id: 'social', label: 'Social', desc: 'Scheduling, publishing and analytics' },
+    { id: 'website', label: 'Website', desc: 'Edit and publish your website, page by page. Off unless Lumio has set up a site for you' },
     { id: 'leads', label: 'Leads', desc: 'Schools, funders, and coaches & providers pipelines — from first contact to agreed' },
     { id: 'public_fundraising', label: 'Public fundraising pages', desc: 'A public page per school fundraising campaign (/fundraise/…). Off: those links show “not found”' },
     { id: 'packs', label: 'Welcome packs', desc: 'Stock, issuing and payments on Equipment, Schools, Families and the parent app' },
@@ -146,9 +147,12 @@ export function impactModules(brand: ImpactBrand): ImpactModule[] {
 }
 
 export const ALWAYS_ON = ['overview', 'settings']
+/** Modules that are off until switched on (every other module is on until switched off). */
+export const OFF_BY_DEFAULT = ['website']
 
 export function moduleOn(settings: ImpactOrgSettings | null | undefined, id: string): boolean {
   if (ALWAYS_ON.includes(id)) return true
+  if (OFF_BY_DEFAULT.includes(id)) return settings?.modules?.[id] === true
   return settings?.modules?.[id] !== false
 }
 

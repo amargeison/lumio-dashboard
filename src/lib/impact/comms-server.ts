@@ -8,9 +8,10 @@
 // Resend: each email gets a made-up provider id instead, so statuses and webhooks can
 // be tested end to end without mailing anyone.
 //
-// IMPACT_NEWSLETTER_SENDING_OFF=ten-project,…  orgs that may build newsletters and send
-// themselves tests, but not send to families (until they move over from their old
-// mailing tool). Server-side only: nothing in the portal can change it.
+// IMPACT_SENDING_OFF=ten-project,…  orgs that may build newsletters and automations and
+// send themselves tests, but send nothing to families: no newsletter, no automation (until
+// they move over from their old mailing tool). Server-side only: nothing in the portal can
+// change it. (The old name, IMPACT_NEWSLETTER_SENDING_OFF, is still read too.)
 //
 // Every send to families first checks the Resend account's allowance (email-quota.ts):
 // one that would go over it is refused before anything is sent.
@@ -26,14 +27,16 @@ import { loadWeeklyData } from './weekly-server'
 import { brandFor, type ImpactOrgSettings } from './org'
 import { addDays } from './comms-settings'
 import type { NewsletterFacts } from './ai-prompt'
-import { allowanceProblem, emailAllowance } from './email-quota'
+import { allowanceBlock, allowanceProblem, emailAllowance, RESERVE } from './email-quota'
 
 export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
 
 /** May this org send newsletters to families? (Tests to the HQ are always allowed.) */
-export const sendingAllowed = (slug: string) => !(process.env.IMPACT_NEWSLETTER_SENDING_OFF ?? '').split(',').map(x => x.trim()).filter(Boolean).includes(slug)
-export const SENDING_OFF_MESSAGE = 'Sending to families is switched off for this organisation for now. You can still build newsletters and send yourself tests. Lumio will switch sending on when you move over from your old mailing tool.'
+const offList = () => [process.env.IMPACT_SENDING_OFF, process.env.IMPACT_NEWSLETTER_SENDING_OFF].flatMap(v => (v ?? '').split(',')).map(x => x.trim()).filter(Boolean)
+/** May this org send newsletters or automations to families? (Tests to the HQ are always allowed.) */
+export const sendingAllowed = (slug: string) => !offList().includes(slug)
+export const SENDING_OFF_MESSAGE = 'Sending to families is switched off for this organisation for now: no newsletters and no automated emails go out. You can still build them and send yourself tests. Lumio will switch sending on when you move over from your old mailing tool.'
 
 /** Would sending `count` emails now fit the account's allowance? Null if so, else why not. Dry runs skip it unless a test usage is set. */
 export async function allowanceCheck(count: number): Promise<string | null> {
@@ -42,6 +45,34 @@ export async function allowanceCheck(count: number): Promise<string | null> {
   if ('error' in a) return `Not sent: ${a.error} Nothing was sent; try again in a few minutes.`
   return allowanceProblem(a, count)
 }
+
+/**
+ * Automations: may a run of `count` emails go now? Null if so; otherwise why not, and
+ * until when it waits. Over the allowance (after the reserve), the whole run is held
+ * until the next daily reset, then tried again: never a partial batch. Held state is
+ * kept in this process; a restart just checks again.
+ */
+const automationHolds = new Map<string, { until: number; reason: string }>()
+export async function automationHold(hqId: string, count: number, opts: { dry?: boolean; now?: number } = {}): Promise<{ reason: string; until: string | null } | null> {
+  if (!count) return null
+  if (commsDry() && !process.env.IMPACT_COMMS_DRY_USAGE) return null
+  const now = opts.now ?? Date.now()
+  const held = automationHolds.get(hqId)
+  if (held && held.until > now) return { reason: held.reason, until: new Date(held.until).toISOString() }
+  const a = await emailAllowance(true)
+  if ('error' in a) return { reason: `${a.error} Automations wait until it can be checked.`, until: null }
+  const b = allowanceBlock(a, count)
+  if (!b) { automationHolds.delete(hqId); return null }
+  const fits = b.limit - b.reserve
+  const reason = `Held: ${count} automation ${count === 1 ? 'email' : 'emails'} due, but only ${b.left} of ${b.period === 'daily' ? 'today’s' : 'this month’s'} allowance is left for bulk email (the last ${b.reserve} are kept for sign-in codes and other essential emails). None were sent; they’ll be tried again tomorrow.`
+    + (count > fits ? ` This run is bigger than a whole ${b.period === 'daily' ? 'day’s' : 'month’s'} allowance for bulk email (${fits}), so it can’t go until fewer are due.` : '')
+  // Retry after Resend's next daily reset (just before midnight UTC); never sooner than an hour.
+  const daily = Date.parse(a.daily.resetsAt ?? '')
+  const until = Math.max(now + 3_600_000, Number.isFinite(daily) ? daily + 1000 : now + 86_400_000)
+  if (!opts.dry) automationHolds.set(hqId, { until, reason })
+  return { reason, until: new Date(until).toISOString() }
+}
+export const BULK_RESERVE = RESERVE
 
 /** Before "Send now" claims a newsletter: how many emails it would send, or why it can't go. Changes nothing. */
 export async function sendPreflight(service: SupabaseClient, org: OrgRow, audience: unknown): Promise<{ count: number } | { error: string }> {

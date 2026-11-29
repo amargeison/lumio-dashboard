@@ -3,8 +3,11 @@
 // sends made anywhere on the account count. On the free plan that's 100 a day and 3,000
 // a month (received emails count too); a paid plan reports no limit.
 //
-// A newsletter that would go over what's left is refused before anything is sent: never
-// a partial send. If the allowance can't be read, the newsletter isn't sent either.
+// Bulk email (newsletters and automations) may not use the last RESERVE of either
+// allowance: that headroom is kept for sign-in codes, invites, replies and contact forms,
+// which never call this check and are never blocked by it. A newsletter (or a run of
+// automations) that would go over what's left is refused whole: never a partial send. If
+// the allowance can't be read, bulk email isn't sent either.
 //
 // IMPACT_COMMS_DRY_USAGE='{"daily":95,"monthly":10}' (local dry runs only, ignored unless
 // IMPACT_COMMS_DRY=on) stands in for Resend's figures, with the free plan's limits.
@@ -53,7 +56,13 @@ export async function emailAllowance(fresh = false): Promise<Allowance | { error
   }
 }
 
-export const allowanceLeft = (p: AllowancePeriod) => (p.limit === null ? Infinity : Math.max(0, p.limit - p.used))
+/** Kept back from bulk email for essential emails (sign-in codes, invites, replies, contact forms). */
+export const RESERVE = { daily: 25, monthly: 300 } as const
+
+/** What's left of a period; with `reserve`, what's left for bulk email after keeping that back. */
+export const allowanceLeft = (p: AllowancePeriod, reserve = 0) => (p.limit === null ? Infinity : Math.max(0, p.limit - reserve - p.used))
+/** What bulk email may still send now: the smaller of today's and this month's, after the reserve. */
+export const bulkLeft = (a: Allowance) => Math.min(allowanceLeft(a.daily, RESERVE.daily), allowanceLeft(a.monthly, RESERVE.monthly))
 
 const resetText = (iso: string | null, monthly: boolean) => {
   if (!iso) return monthly ? 'at the start of next month' : 'at midnight (UTC)'
@@ -64,16 +73,24 @@ const resetText = (iso: string | null, monthly: boolean) => {
   return `on ${next.toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} UK time`
 }
 
-/** Why sending `count` emails now would go over the account's allowance, or null if it fits. */
-export function allowanceProblem(a: Allowance, count: number): string | null {
+/** The period that stops `count` bulk emails now (today's first), or null if they fit after the reserve. */
+export function allowanceBlock(a: Allowance, count: number): { period: 'daily' | 'monthly'; left: number; limit: number; reserve: number; resetsAt: string | null } | null {
   const n = Math.max(0, Math.floor(count))
-  const fam = `${n.toLocaleString('en-GB')} ${n === 1 ? 'family' : 'families'}`
-  for (const [p, label, monthly] of [[a.daily, 'today’s', false], [a.monthly, 'this month’s', true]] as const) {
-    const left = allowanceLeft(p)
-    if (n > left) {
-      return `Not sent: this newsletter would go to ${fam}, but the email account has ${left.toLocaleString('en-GB')} of ${label} ${p.limit!.toLocaleString('en-GB')} emails left `
-        + `(the allowance is shared with Lumio’s other services). Nothing was sent. Choose a smaller audience, or send it after the allowance resets ${resetText(p.resetsAt, monthly)}.`
-    }
+  for (const period of ['daily', 'monthly'] as const) {
+    const p = a[period], left = allowanceLeft(p, RESERVE[period])
+    if (n > left) return { period, left, limit: p.limit!, reserve: RESERVE[period], resetsAt: p.resetsAt }
   }
   return null
+}
+
+/** Why sending this newsletter to `count` families now would go over what bulk email may use, or null if it fits. */
+export function allowanceProblem(a: Allowance, count: number): string | null {
+  const b = allowanceBlock(a, count)
+  if (!b) return null
+  const n = Math.max(0, Math.floor(count))
+  const fam = `${n.toLocaleString('en-GB')} ${n === 1 ? 'family' : 'families'}`
+  const label = b.period === 'daily' ? 'today’s' : 'this month’s'
+  return `Not sent: this newsletter would go to ${fam}, but only ${b.left.toLocaleString('en-GB')} of ${label} ${b.limit.toLocaleString('en-GB')} emails are left for newsletters `
+    + `(the last ${b.reserve.toLocaleString('en-GB')} are kept for sign-in codes and other essential emails, and the account is shared with Lumio’s other services). `
+    + `Nothing was sent. Choose a smaller audience, or send it after the allowance resets ${resetText(b.resetsAt, b.period === 'monthly')}.`
 }

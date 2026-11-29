@@ -463,15 +463,21 @@ function IntegrationLine({ name, state, children }: { name: string; state?: keyo
   )
 }
 
-function AllowanceBar({ label, line }: { label: string; line: AllowanceLine }) {
+function AllowanceBar({ label, line, reserve }: { label: string; line: AllowanceLine; reserve: number }) {
   const pct = line.limit ? Math.min(100, Math.round((line.used / Math.max(1, line.limit)) * 100)) : 0
+  const reservePct = line.limit ? Math.min(100, Math.round((reserve / Math.max(1, line.limit)) * 100)) : 0
+  const bulk = line.limit === null ? null : Math.max(0, line.limit - reserve - line.used)
   return (
     <div style={{ marginTop: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
         <span style={{ color: '#8A847E', fontWeight: 700 }}>{label}</span>
         <span style={{ fontWeight: 800, color: TP_DARK }}>{line.limit === null ? `${line.used.toLocaleString('en-GB')} sent (no limit)` : `${line.used.toLocaleString('en-GB')} of ${line.limit.toLocaleString('en-GB')}`}</span>
       </div>
-      {line.limit !== null && <div style={{ height: 8, background: '#F0EBE5', borderRadius: 99, marginTop: 5, overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: pct >= 90 ? TP_RED : TP_DARK }} /></div>}
+      {line.limit !== null && <div style={{ position: 'relative', height: 8, background: '#F0EBE5', borderRadius: 99, marginTop: 5, overflow: 'hidden' }}>
+        <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: `${reservePct}%`, background: 'repeating-linear-gradient(45deg,#E2DBD3 0 4px,#F0EBE5 4px 8px)' }} title="Kept for essential emails" />
+        <div style={{ position: 'relative', width: `${pct}%`, height: '100%', background: bulk === 0 ? TP_RED : TP_DARK }} />
+      </div>}
+      {bulk !== null && <div style={{ fontSize: 11, color: '#8A847E', marginTop: 3 }}>{bulk.toLocaleString('en-GB')} left for newsletters and automations · last {reserve.toLocaleString('en-GB')} kept for essential emails</div>}
     </div>
   )
 }
@@ -484,10 +490,10 @@ function EmailAllowance({ status }: { status: SettingsStatus | null }) {
   return (
     <IntegrationLine name="Email allowance (whole Resend account)" state={state}>
       {!a ? null : 'error' in a ? <>{a.error} Newsletters won’t send until it can be checked.</> : <>
-        Every email on Lumio’s Resend account counts: Coach, Impact and Lumio’s other services, sent and received. A newsletter that would go over what’s left isn’t sent at all; you’ll see why.
-        <AllowanceBar label="Today" line={a.daily} />
-        <AllowanceBar label="This month" line={a.monthly} />
-        {status && !status.newsletterSending && <div style={{ marginTop: 8, fontWeight: 700, color: TP_DARK }}>Sending newsletters to families is switched off for your organisation for now. Tests to you still work.</div>}
+        Every email on Lumio’s Resend account counts: Coach, Impact and Lumio’s other services, sent and received. Newsletters and automations may not use the last {status!.reserve.daily} of the day or the last {status!.reserve.monthly} of the month (the striped part): that’s kept for sign-in codes, invites, replies and contact forms, which are never held back. A newsletter that wouldn’t fit isn’t sent at all; automations wait until the next day.
+        <AllowanceBar label="Today" line={a.daily} reserve={status!.reserve.daily} />
+        <AllowanceBar label="This month" line={a.monthly} reserve={status!.reserve.monthly} />
+        {status && !status.newsletterSending && <div style={{ marginTop: 8, fontWeight: 700, color: TP_DARK }}>Sending to families is switched off for your organisation for now: no newsletters and no automated emails. Tests to you still work.</div>}
       </>}
     </IntegrationLine>
   )

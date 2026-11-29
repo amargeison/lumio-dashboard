@@ -247,6 +247,7 @@ test('inbound: the org from the reply address, the family by email (exact, else 
 
 // ── Automations ───────────────────────────────────────────────────────────────
 const PROG = id(950), S_TOMORROW = id(960), W_TOMORROW = id(961), PAST1 = id(962), PAST2 = id(963), THIS_WEEK = id(964)
+const SOON = id(902 + 100), PAUSED = id(903 + 100), BOOKED = id(904 + 100)
 const CHILD = n => id(500 + n)
 const world = (x = {}) => ({
   today: TODAY, weekday: 4, org: 'Brackenmoor Tennis',
@@ -257,6 +258,8 @@ const world = (x = {}) => ({
     fam(4, { created_at: '2026-01-01T08:00:00Z', source: 'community', community_venue_id: VENUE }),
     fam(5, { created_at: '2026-11-26T08:00:00Z', email: null }),         // new, no email
     fam(6, { created_at: '2026-01-01T08:00:00Z', source: 'community', community_venue_id: VENUE, waitlisted_at: '2026-11-01' }),
+    fam(10, { created_at: '2026-01-01T08:00:00Z', source: 'community', community_venue_id: SOON }),
+    fam(11, { created_at: '2026-01-01T08:00:00Z', source: 'community', community_venue_id: PAUSED }),
   ],
   children: [
     { id: CHILD(1), family_id: id(1), programme_id: PROG, school_id: SCHOOL },
@@ -264,16 +267,23 @@ const world = (x = {}) => ({
     { id: CHILD(4), family_id: id(4), programme_id: null, school_id: null },
   ],
   programmes: [{ id: PROG, school_id: SCHOOL, current_week: 4 }],
+  schools: [{ id: SCHOOL, name: 'Brackenmoor Primary' }],
   sessions: [
     { id: S_TOMORROW, kind: 'school', programme_id: PROG, venue_id: null, session_date: '2026-11-27' },
     { id: W_TOMORROW, kind: 'weekend', programme_id: null, venue_id: VENUE, session_date: '2026-11-27' },
-    { id: PAST1, kind: 'weekend', programme_id: null, venue_id: VENUE, session_date: '2026-11-14' },
-    { id: PAST2, kind: 'weekend', programme_id: null, venue_id: VENUE, session_date: '2026-11-21' },
+    { id: PAST1, kind: 'weekend', programme_id: null, venue_id: VENUE, session_date: '2026-11-13' },
+    { id: PAST2, kind: 'weekend', programme_id: null, venue_id: VENUE, session_date: '2026-11-20' },
     { id: THIS_WEEK, kind: 'school', programme_id: PROG, venue_id: null, session_date: '2026-11-25' },
   ],
-  attendance: [{ session_id: PAST1, child_id: CHILD(4), present: false }, { session_id: PAST2, child_id: CHILD(4), present: false }, { session_id: PAST1, child_id: CHILD(3), present: true }, { session_id: PAST2, child_id: CHILD(3), present: false }],
-  packIssues: [{ id: id(970), child_id: CHILD(3), issued_at: '2026-11-25T15:00:00Z' }, { id: id(971), child_id: CHILD(1), issued_at: '2026-11-01T15:00:00Z' }],
-  venues: [{ id: VENUE, name: 'Kingsmead Rec', session_time: '10:00' }],
+  attendance: [{ session_id: PAST1, child_id: CHILD(4), present: false, via: 'register' }, { session_id: PAST2, child_id: CHILD(4), present: false, via: 'register' }, { session_id: PAST1, child_id: CHILD(3), present: true, via: 'register' }, { session_id: PAST2, child_id: CHILD(3), present: false, via: 'register' }],
+  packIssues: [{ id: id(970), child_id: CHILD(3), issued_at: '2026-11-25T15:00:00Z', item: 'racket' }, { id: id(971), child_id: CHILD(1), issued_at: '2026-11-01T15:00:00Z', item: 'ball' }],
+  venues: [
+    { id: VENUE, name: 'Kingsmead Rec', session_time: '10am-11am', session_day: 'Friday', status: 'running', town: 'Kingsmead', external_url: null },
+    { id: SOON, name: 'Netherby Green', session_time: '10am-11am', session_day: 'Friday', status: 'coming_soon', town: 'Netherby', external_url: null },
+    { id: PAUSED, name: 'Old Courts', session_time: '10am-11am', session_day: 'Friday', status: 'paused', town: 'Oldtown', external_url: null },
+  ],
+  noSession: new Set(),
+  whyCome: ['All abilities welcome', 'All equipment provided'],
   bookletWeeks: [{ week: 4, title: 'Rally and return', home_task: 'Ten bounces on the racket' }],
   done: new Set(), usedToday: new Set(),
   ...x,
@@ -285,35 +295,70 @@ test('automations: welcome — instant, day 1, day 7; only families who joined a
   const sel = M.selectAutomations([auto('welcome', { since: '2026-11-01T00:00:00Z' })], world())
   assert.deepEqual(who(sel), ['welcome:1:instant', 'welcome:2:instant', 'welcome:3:day7'])
   assert.deepEqual(sel.skipped.map(s => [Number(s.familyId.slice(-12)), s.reason]), [[5, 'no email']])
-  assert.equal(sel.send[0].subject, 'Welcome to Brackenmoor Tennis')
+  assert.equal(sel.send[0].subject, 'Welcome to Brackenmoor Tennis!')
   assert.match(sel.send[0].body, /^Hi Parent,/)
+  assert.match(sel.send[0].body, /Why families love it:\n- All abilities welcome\n- All equipment provided/, 'the org’s own "Why come?" lines')
+  assert.ok(!/Your sessions:|Every|Your next one/.test(sel.send[0].body), 'no home venue: those lines are left out, never half-filled')
   const after = M.selectAutomations([auto('welcome', { since: '2026-11-01T00:00:00Z' })], world({ done: new Set([`a-welcome|${id(2)}|instant`]) }))
   assert.ok(who(after).includes('welcome:2:day1'), 'instant done → day 1 next')
   assert.deepEqual(who(M.selectAutomations([auto('welcome')], world())), [], 'never switched on → nobody')
   assert.deepEqual(who(M.selectAutomations([auto('welcome', { since: '2026-11-26T00:00:00Z' })], world())), ['welcome:1:instant'])
   assert.deepEqual(who(M.selectAutomations([auto('welcome', { since: '2026-11-26T09:00:00Z' })], world())), [], 'switched on after they joined that morning → not them')
+  // With a home venue: its details and next date, as the newsletter works them out.
+  const w = world({ families: [fam(1, { created_at: '2026-11-26T08:00:00Z', community_venue_id: VENUE })] })
+  const one = M.selectAutomations([auto('welcome', { since: '2026-11-01T00:00:00Z' })], w).send[0]
+  assert.match(one.body, /Your sessions: Kingsmead Rec, Kingsmead\nEvery Friday, 10am-11am\nYour next one: Friday 27th November/)
+  const off = M.selectAutomations([auto('welcome', { since: '2026-11-01T00:00:00Z' })], { ...w, noSession: new Set([`${VENUE}|2026-11-27`]) }).send[0]
+  assert.match(off.body, /Your next one: Friday 4th December/, 'skips a "No session this week" date')
 })
 
-test('automations: session reminder the day before, per venue / school; waiting list left out', () => {
+test('automations: session reminder — weekend from Venues (exceptions, coming soon, paused, booking link); school from its sessions', () => {
   const sel = M.selectAutomations([auto('session_reminder')], world())
-  assert.deepEqual(who(sel), ['session_reminder:1:session', 'session_reminder:3:session', 'session_reminder:4:session'])
-  assert.equal(sel.send[2].subject, 'See you tomorrow at Kingsmead Rec')
-  assert.match(sel.send[2].body, /tomorrow, Friday 27 November at 10:00 at Kingsmead Rec/)
-  assert.deepEqual(who(M.selectAutomations([auto('session_reminder', { venues: [VENUE], schools: [OTHER_SCHOOL] })], world())), ['session_reminder:4:session'])
+  assert.deepEqual(who(sel), ['session_reminder:4:weekend', 'session_reminder:1:session', 'session_reminder:3:session'], 'waiting list, coming-soon and paused venues left out')
+  const w4 = sel.send.find(c => c.familyId === id(4))
+  assert.equal(w4.subject, 'See you tomorrow at Kingsmead Rec!')
+  assert.match(w4.body, /Friday 27th November, 10am-11am\nKingsmead Rec, Kingsmead/)
+  assert.equal(w4.button, null, 'no booking link → no button')
+  assert.equal(w4.step, `weekend:${VENUE}:2026-11-27`)
+  assert.deepEqual(who(M.selectAutomations([auto('session_reminder')], world({ noSession: new Set([`${VENUE}|2026-11-27`]) }))), ['session_reminder:1:session', 'session_reminder:3:session'], '"No session this week": no reminder')
+  assert.deepEqual(who(M.selectAutomations([auto('session_reminder')], world({ venues: world().venues.map(v => v.id === VENUE ? { ...v, session_day: 'Saturday' } : v) }))).filter(x => x.includes('weekend')), [], 'not tomorrow → nothing')
+  const booked = M.selectAutomations([auto('session_reminder')], world({ venues: world().venues.map(v => v.id === VENUE ? { ...v, external_url: 'https://clubspark.example/book' } : v) })).send.find(c => c.familyId === id(4))
+  assert.deepEqual(booked.button, { label: 'Book your place', url: 'https://clubspark.example/book' })
+  const school = sel.send.find(c => c.familyId === id(1))
+  assert.equal(school.subject, 'See you tomorrow at Brackenmoor Primary!')
+  assert.ok(school.body.includes('\n\nFriday 27th November\nBrackenmoor Primary\n\n'), 'no time or town known: the date and place stay, nothing empty left behind')
+  assert.deepEqual(who(M.selectAutomations([auto('session_reminder', { venues: [VENUE], schools: [OTHER_SCHOOL] })], world())), ['session_reminder:4:weekend'])
 })
 
-test('automations: “we missed you” after two absences in a row; pack issued; booklet nudge only on Mondays', () => {
-  assert.deepEqual(who(M.selectAutomations([auto('missed_you')], world())), ['missed_you:4:missed'])
-  assert.deepEqual(who(M.selectAutomations([auto('pack_issued')], world())), ['pack_issued:3:pack'])
+test('automations: “we missed you” — registers only, not cancelled, home venue only', () => {
+  const sel = M.selectAutomations([auto('missed_you')], world())
+  assert.deepEqual(who(sel), ['missed_you:4:missed'], 'family 3 was absent twice too, but has no home venue')
+  assert.match(sel.send[0].body, /We missed you at Kingsmead Rec for the last two sessions/)
+  assert.match(sel.send[0].body, /Your next session is Friday 27th November, 10am-11am/)
+  const qr = world({ attendance: world().attendance.map(r => r.session_id === PAST2 ? { ...r, via: 'qr' } : r) })
+  assert.deepEqual(who(M.selectAutomations([auto('missed_you')], qr)), [], 'a session with QR scans only doesn’t count: it says who came, not who didn’t')
+  assert.deepEqual(who(M.selectAutomations([auto('missed_you')], world({ noSession: new Set([`${VENUE}|2026-11-20`]) }))), [], 'a cancelled session never counts')
+  const present = world({ attendance: [...world().attendance, { session_id: PAST2, child_id: CHILD(4), present: true, via: 'register' }].filter((r, i, a) => a.findLastIndex(x => x.session_id === r.session_id && x.child_id === r.child_id) === i) })
+  assert.deepEqual(who(M.selectAutomations([auto('missed_you')], present)), [], 'came to one of them')
+  assert.deepEqual(who(M.selectAutomations([auto('missed_you')], world({ today: '2026-12-10' }))), [], 'more than two weeks ago')
+})
+
+test('automations: pack issued names the item; booklet nudge only on Mondays, and never alongside programme week', () => {
+  const pack = M.selectAutomations([auto('pack_issued')], world())
+  assert.deepEqual(who(pack), ['pack_issued:3:pack'])
+  assert.match(pack.send[0].body, /given a racket from your Brackenmoor Tennis welcome pack/)
   assert.deepEqual(who(M.selectAutomations([auto('booklet_nudge')], world())), [], 'Thursday')
   const mon = M.selectAutomations([auto('booklet_nudge')], world({ today: '2026-11-23', weekday: 1 }))
   assert.deepEqual(who(mon), ['booklet_nudge:1:week', 'booklet_nudge:3:week'])
-  assert.equal(mon.send[0].subject, 'This week’s booklet: Rally and return')
+  assert.equal(mon.send[0].subject, 'Week 4: Rally and return')
   assert.match(mon.send[0].body, /Ten bounces on the racket/)
+  const both = M.selectAutomations([auto('booklet_nudge'), auto('programme_week')], world({ today: '2026-11-23', weekday: 1 }))
+  assert.ok(!both.send.some(c => c.kind === 'booklet_nudge'), 'with programme week on, the nudge is quiet')
+  assert.deepEqual(M.EXCLUSIVE, { programme_week: 'booklet_nudge', booklet_nudge: 'programme_week' })
 })
 
 test('automations: school programme week N — running programmes only, that week’s booklet, each week once', () => {
-  const running = { programmes: [{ id: PROG, school_id: SCHOOL, current_week: 4, status: 'running' }], schools: [{ id: SCHOOL, name: 'Brackenmoor Primary' }],
+  const running = { programmes: [{ id: PROG, school_id: SCHOOL, current_week: 4, status: 'running' }],
     bookletWeeks: [{ week: 4, title: 'Rally and return', focus: 'Keep the ball going.', home_task: 'Ten bounces on the racket', top_tip: 'Soft hands', did_you_know: 'Tennis began as a hand game' }] }
   const sel = M.selectAutomations([auto('programme_week')], world(running))
   assert.deepEqual(who(sel), ['programme_week:1:pweek', 'programme_week:3:pweek'], 'the programme’s families, any weekday')
@@ -328,29 +373,49 @@ test('automations: school programme week N — running programmes only, that wee
   const w5 = { ...running, done, programmes: [{ ...running.programmes[0], current_week: 5 }], bookletWeeks: [{ week: 5, title: 'Serve' }] }
   const next = M.selectAutomations([auto('programme_week')], world(w5))
   assert.deepEqual(who(next), ['programme_week:1:pweek', 'programme_week:3:pweek'], 'week 5 is new')
-  assert.match(next.send[0].body, /Top tip: —/, 'missing booklet text reads as a dash, never {top_tip}')
+  assert.ok(!/Top tip|Did you know|Try at home/.test(next.send[0].body), 'missing booklet text: those lines are left out, never a dash or {top_tip}')
   assert.deepEqual(who(M.selectAutomations([{ ...auto('programme_week'), enabled: false }], world(running))), [], 'off means off')
-  assert.ok(M.AUTOMATION_KINDS.includes('programme_week'))
 })
 
 test('automations: one automated message per family per day, by priority; a step goes once; off means off', () => {
   const all = [auto('welcome', { since: '2026-11-01T00:00:00Z' }), auto('session_reminder'), auto('pack_issued'), auto('missed_you')]
   const sel = M.selectAutomations(all, world())
-  assert.deepEqual(who(sel), ['welcome:1:instant', 'welcome:2:instant', 'welcome:3:day7', 'session_reminder:4:session'])
+  assert.deepEqual(who(sel), ['welcome:1:instant', 'welcome:2:instant', 'welcome:3:day7', 'session_reminder:4:weekend'])
   assert.deepEqual(sel.waiting.map(c => `${c.kind}:${Number(c.familyId.slice(-12))}`), ['pack_issued:3', 'session_reminder:1', 'session_reminder:3', 'missed_you:4'])
   assert.equal(new Set(sel.send.map(c => c.familyId)).size, sel.send.length)
   const used = M.selectAutomations(all, world({ usedToday: new Set([id(4)]) }))
   assert.ok(!used.send.some(c => c.familyId === id(4)), 'already had one today')
-  const done = M.selectAutomations([auto('session_reminder')], world({ done: new Set([`a-session_reminder|${id(4)}|session:${W_TOMORROW}`]) }))
+  const done = M.selectAutomations([auto('session_reminder')], world({ done: new Set([`a-session_reminder|${id(4)}|weekend:${VENUE}:2026-11-27`]) }))
   assert.ok(!done.send.some(c => c.familyId === id(4)))
   assert.deepEqual(who(M.selectAutomations([{ ...auto('session_reminder'), enabled: false }], world())), [])
 })
 
-test('automations: edited templates, and no child-name placeholder', () => {
+test('automations: wording — a line with nothing to fill it is left out; :upper; edited templates; no child-name placeholder', () => {
   const t = M.templateFor('welcome', 'day7', { templates: { day7: { subject: 'Week one done, {first_name}!', body: '' } } })
   assert.deepEqual(t, { subject: 'Week one done, {first_name}!', body: M.DEFAULT_TEMPLATES.welcome.day7.body })
-  assert.equal(M.fill('{first_name} {child} {org}', { first_name: 'Pat', org: 'X' }), 'Pat {child} X')
+  assert.equal(M.fill('Hi {first_name}\nTown: {venue_town}\n\n\nBye {org}', { first_name: 'Pat', org: 'X', venue_town: '' }), 'Hi Pat\n\nBye X')
+  assert.equal(M.fill('{venue:upper} 🎾', { venue: 'Armley Park' }), 'ARMLEY PARK 🎾')
+  assert.equal(M.fill('{date}[, {time}] [at {venue}]', { date: 'Sat', time: '', venue: 'Park' }), 'Sat at Park', 'an optional part goes when its detail is missing')
+  assert.equal(M.fill('See [our page] {org}', { org: 'X' }), 'See [our page] X', 'brackets without a placeholder are just text')
+  assert.equal(M.fill('A {child} line\nkept', {}), 'kept', 'an unknown placeholder drops its line')
   for (const k of M.AUTOMATION_KINDS) assert.ok(!M.AUTOMATION_META[k].placeholders.some(p => /child/.test(p)))
+  // Every default only uses placeholders it lists.
+  for (const k of M.AUTOMATION_KINDS) for (const tp of Object.values(M.DEFAULT_TEMPLATES[k]))
+    for (const m of `${tp.subject}\n${tp.body}`.matchAll(/\{(\w+)/g)) assert.ok(M.AUTOMATION_META[k].placeholders.includes(m[1]), `${k}: {${m[1]}}`)
+})
+
+test('automations: "Send me a test" — a family’s real email if one is due, else filled from the records', () => {
+  const real = M.sampleFor('session_reminder', 'main', {}, world(), 'Arron Smith')
+  assert.equal(real.from, 'family')
+  assert.match(real.body, /^Hi Arron,/)
+  const empty = world({ families: [], sessions: [], attendance: [] })
+  const fromRecords = M.sampleFor('session_reminder', 'main', {}, empty, 'Arron')
+  assert.equal(fromRecords.from, 'records')
+  assert.equal(fromRecords.subject, 'See you tomorrow at Kingsmead Rec!', 'the first running venue')
+  assert.match(fromRecords.body, /Friday 27th November, 10am-11am/)
+  const nothing = M.sampleFor('programme_week', 'main', {}, { ...empty, bookletWeeks: [], schools: [] }, 'Arron')
+  assert.equal(nothing.subject, 'A message from Brackenmoor Tennis', 'no booklet, no school: nothing made up')
+  assert.ok(!/\{|Week\s*:|Try at home/.test(nothing.body))
 })
 
 test('AI cost: pence from tokens, £2 a day, Lumio Test override only', () => {
