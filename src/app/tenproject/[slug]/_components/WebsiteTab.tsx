@@ -13,11 +13,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Eye, EyeOff, ExternalLink, History, Plus, Trash2, Upload, Download, Globe, Save, Send, RotateCcw, ImagePlus, ShieldAlert } from 'lucide-react'
 import { Card, Modal, Pill, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
-import { impactFetch } from '@/lib/impact/org-scope'
-import { BLOCK_LABELS, BLOCK_TYPES, LIMITS, cleanBlocks, emptyBlock, slugify, type Block, type BlockProblem, type BlockType, type Link } from '@/lib/impact/site-blocks'
+import { impactFetch, ORG_HEADER } from '@/lib/impact/org-scope'
+import { BANDS, BLOCK_LABELS, BLOCK_TYPES, BUTTON_STYLES, CALLOUT_STYLES, CARD_ICONS, CARD_STYLES, LIMITS, STATS_STYLES, TEXT_STYLES, cleanBlocks, emptyBlock, slugify, unconfirmedItems, type Block, type BlockProblem, type BlockType, type ButtonSpec, type Link } from '@/lib/impact/site-blocks'
 import { renderPage, type RenderSite, type SessionLine } from '@/lib/impact/site-render'
 
-interface SiteLite { id: string; slug: string; name: string; colour: string; note: string | null; publicUrl: string; noindex: boolean; orgSlug: string | null }
+interface SiteLite { id: string; slug: string; name: string; colour: string; note: string | null; publicUrl: string; noindex: boolean; orgSlug: string | null; hqId: string }
 interface PageRow { id: string; path: string; title: string; menu_order: number; in_menu: boolean; hidden: boolean; draft: Block[]; seo_title: string; seo_description: string; published_version_id: string | null; updated_at: string; updatedBy: string | null; changed: boolean }
 interface PublishRow { id: string; kind: string; ok: boolean; release: string | null; pages: { page: string; version: string; path: string; title: string }[]; note: string | null; error: string | null; at: string; by: string; rollback_of: string | null }
 interface SiteData {
@@ -25,14 +25,19 @@ interface SiteData {
   site: SiteLite & { portalLinks: boolean; blockedHosts: string[]; liveId: string | null }
   render: RenderSite; social: Record<string, string>; sessions: SessionLine[]; pages: PageRow[]; publishes: PublishRow[]
 }
-interface Img { id: string; alt: string; width: number; height: number; preview: string | null; withdrawn_at: string | null }
+interface Img { id: string; alt: string; width: number; height: number; preview: string | null; withdrawn_at: string | null; source?: string; imported_from?: string | null; consent_pending?: boolean; consent_note?: string | null }
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const json = async (r: Response) => r.json().catch(() => ({}))
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 9px', fontSize: 11.5 }
 const hint: React.CSSProperties = { fontSize: 11, color: '#8A847E', marginTop: 4, lineHeight: 1.45 }
 
-export default function WebsiteTab() {
+/**
+ * initialSite / initialPage: where to start (the editor's own address,
+ * /impact/<org>/editor/<site>/<page>). onLocation is told when the site or page changes,
+ * so the address can follow.
+ */
+export default function WebsiteTab({ initialSite = null, initialPage = null, onLocation }: { initialSite?: string | null; initialPage?: string | null; onLocation?: (site: string, page: string) => void } = {}) {
   const [sites, setSites] = useState<SiteLite[] | null>(null)
   const [publishing, setPublishing] = useState(true)
   const [siteId, setSiteId] = useState<string | null>(null)
@@ -46,7 +51,7 @@ export default function WebsiteTab() {
       const j = await json(r)
       if (!r.ok) { setErr(j.error ?? 'Your websites couldn’t be loaded.'); return }
       setSites(j.sites); setPublishing(j.publishing)
-      setSiteId(id => id ?? j.sites[0]?.id ?? null)
+      setSiteId(id => id ?? (j.sites as SiteLite[]).find(x => x.slug === initialSite)?.id ?? j.sites[0]?.id ?? null)
     }).catch(() => setErr('Your websites couldn’t be loaded.'))
   }, [])
   useEffect(() => {
@@ -71,7 +76,7 @@ export default function WebsiteTab() {
         <Globe size={16} />
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900, fontSize: 13.5 }}>
           Editing:
-          <select aria-label="Choose a website" value={siteId ?? ''} onChange={e => { setData(null); setSiteId(e.target.value) }} style={{ background: '#ffffff22', color: '#fff', border: '1px solid #ffffff66', borderRadius: 8, padding: '5px 8px', fontWeight: 900, fontSize: 13, fontFamily: 'inherit' }}>
+          <select aria-label="Choose a website" value={siteId ?? ''} onChange={e => { setData(null); setSiteId(e.target.value); const n = sites.find(x => x.id === e.target.value); if (n) onLocation?.(n.slug, '') }} style={{ background: '#ffffff22', color: '#fff', border: '1px solid #ffffff66', borderRadius: 8, padding: '5px 8px', fontWeight: 900, fontSize: 13, fontFamily: 'inherit' }}>
             {sites.map(s => <option key={s.id} value={s.id} style={{ color: '#111' }}>{s.name}</option>)}
           </select>
         </label>
@@ -82,7 +87,7 @@ export default function WebsiteTab() {
       </div>
       {!publishing && <div role="note" style={{ fontSize: 12, fontWeight: 700, color: TP_DARK, background: '#FCF3E3', borderRadius: 10, padding: '8px 12px' }}>Publishing isn’t switched on for this server yet: you can edit and preview, but Publish will say why it can’t.</div>}
       {err && <div role="alert" style={{ color: TP_RED, fontWeight: 700, fontSize: 12.5 }}>{err}</div>}
-      {!site ? <Card><div style={{ fontSize: 12.5, color: '#8A847E' }}>Loading {lite.name}…</div></Card> : <SiteEditor key={site.site.id} data={site} reload={reload} />}
+      {!site ? <Card><div style={{ fontSize: 12.5, color: '#8A847E' }}>Loading {lite.name}…</div></Card> : <SiteEditor key={site.site.id} data={site} reload={reload} initialPage={site.site.slug === initialSite ? initialPage : null} onPage={path => onLocation?.(site.site.slug, path)} />}
     </div>
   )
 }
@@ -94,10 +99,11 @@ function pageState(p: PageRow): { text: string; tone: 'green' | 'amber' | 'grey'
   return { text: 'PUBLISHED', tone: 'green' }
 }
 
-function SiteEditor({ data, reload }: { data: SiteData; reload: () => void }) {
+function SiteEditor({ data, reload, initialPage, onPage }: { data: SiteData; reload: () => void; initialPage?: string | null; onPage?: (path: string) => void }) {
   const { site } = data
   const [view, setView] = useState<'pages' | 'history' | 'log' | 'photos'>('pages')
-  const [pageId, setPageId] = useState<string | null>(data.pages.find(p => p.path === '')?.id ?? data.pages[0]?.id ?? null)
+  const [pageId, setPageIdState] = useState<string | null>((initialPage != null ? data.pages.find(p => p.path === initialPage)?.id : null) ?? data.pages.find(p => p.path === '')?.id ?? data.pages[0]?.id ?? null)
+  const setPageId = (id: string) => { setPageIdState(id); const p = data.pages.find(x => x.id === id); if (p) onPage?.(p.path) }
   const page = data.pages.find(p => p.id === pageId) ?? null
   const [images, setImages] = useState<Img[]>([])
   const [imgTick, setImgTick] = useState(0)
@@ -162,9 +168,9 @@ function SiteEditor({ data, reload }: { data: SiteData; reload: () => void }) {
       )}
       {view === 'history' && page && <HistoryView data={data} page={page} onRestored={t => { setNote({ ok: true, text: t }); reload() }} />}
       {view === 'log' && <PublishLog data={data} onChanged={t => { setNote({ ok: true, text: t }); reload() }} />}
-      {view === 'photos' && <Photos siteId={site.id} images={images} canWithdraw={data.role !== 'website'} onChanged={() => setImgTick(t => t + 1)} />}
+      {view === 'photos' && <Photos siteId={site.id} hqId={site.hqId} images={images} canWithdraw={data.role !== 'website'} onChanged={() => setImgTick(t => t + 1)} />}
 
-      {publishOpen && <PublishDialog data={data} changed={changed} onClose={() => setPublishOpen(false)} onDone={t => { setPublishOpen(false); setNote({ ok: true, text: t }); reload() }} />}
+      {publishOpen && <PublishDialog data={data} images={images} changed={changed} onClose={() => setPublishOpen(false)} onDone={t => { setPublishOpen(false); setNote({ ok: true, text: t }); reload() }} />}
       {addOpen && <AddPage siteId={site.id} onClose={() => setAddOpen(false)} onDone={id => { setAddOpen(false); reload(); setTimeout(() => setPageId(id), 300) }} />}
     </div>
   )
@@ -229,6 +235,7 @@ function PageEditor({ data, page, images, onSaved, onImagesChanged }: { data: Si
               <button aria-label="Remove" onClick={() => remove(i)} style={{ ...small, padding: 4, color: TP_RED }}><Trash2 size={11} /></button>
             </div>
             <BlockForm block={b} onChange={nb => set(i, nb)} data={data} images={images} onImagesChanged={onImagesChanged} />
+            <LayoutRow block={b} onChange={nb => set(i, nb)} />
             {problemFor(b.id).map((p, k) => <div key={k} role="alert" style={{ fontSize: 11.5, color: TP_RED, fontWeight: 700, marginTop: 6 }}>{p.message}</div>)}
           </Card>
         ))}
@@ -281,15 +288,17 @@ function LinkPicker({ value, onChange, data }: { value: Link | null; onChange: (
     <div style={{ display: 'grid', gap: 6 }}>
       <select value={kind} onChange={e => {
         const k = e.target.value
-        onChange(k === 'page' ? { kind: 'page', page: data.pages[0]?.id ?? '' } : k === 'url' ? { kind: 'url', url: '' } : k === 'join' || k === 'app' ? { kind: k } : null)
+        onChange(k === 'page' ? { kind: 'page', page: data.pages[0]?.id ?? '' } : k === 'url' ? { kind: 'url', url: '' } : k === 'anchor' ? { kind: 'anchor', anchor: '' } : k === 'join' || k === 'app' ? { kind: k } : null)
       }} style={formField}>
         <option value="">No link</option>
         <option value="page">A page on this site</option>
+        <option value="anchor">A section of this page</option>
         <option value="url">A web address, email or phone</option>
         {data.site.portalLinks && <option value="join">Join (sign-up page)</option>}
         {data.site.portalLinks && <option value="app">Parent app</option>}
       </select>
       {value?.kind === 'page' && <select value={value.page} onChange={e => onChange({ kind: 'page', page: e.target.value })} style={formField}>{data.pages.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select>}
+      {value?.kind === 'anchor' && <input value={value.anchor} placeholder="the section’s anchor name, e.g. sessions" maxLength={40} onChange={e => onChange({ kind: 'anchor', anchor: slugify(e.target.value) })} style={formField} />}
       {value?.kind === 'url' && <input value={value.url} placeholder="https://… or mailto:… or tel:…" maxLength={LIMITS.url} onChange={e => onChange({ kind: 'url', url: e.target.value })} style={formField} />}
     </div>
   )
@@ -311,48 +320,145 @@ function ImagePick({ media, alt, onChange, images, siteId, onImagesChanged }: { 
   )
 }
 
+/** Where a block sits: its background band, a column of a two-column row, centred, and an anchor name for in-page links. */
+function LayoutRow({ block: b, onChange }: { block: Block; onChange: (b: Block) => void }) {
+  const sel: React.CSSProperties = { ...formField, width: 'auto', fontSize: 11.5, padding: '4px 6px' }
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 8, paddingTop: 8, borderTop: '1px dashed #EEE9E3', fontSize: 11, color: '#8A847E' }}>
+      <span style={{ fontWeight: 800 }}>LAYOUT</span>
+      <select aria-label="Background" value={b.band ?? ''} onChange={e => onChange({ ...b, band: (e.target.value || undefined) as Block['band'] })} style={sel}><option value="">Background: page</option>{BANDS.map(x => <option key={x} value={x}>Background: {x}</option>)}</select>
+      <select aria-label="Column" value={b.column ?? ''} onChange={e => onChange({ ...b, column: (e.target.value || undefined) as Block['column'] })} style={sel}><option value="">Full width</option><option value="left">Left column</option><option value="right">Right column</option></select>
+      <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><input type="checkbox" checked={b.align === 'center'} onChange={e => onChange({ ...b, align: e.target.checked ? 'center' : undefined })} /> Centred</label>
+      <input aria-label="Anchor name" value={b.anchor ?? ''} placeholder="anchor (for #links)" maxLength={40} onChange={e => onChange({ ...b, anchor: slugify(e.target.value) || undefined })} style={{ ...sel, width: 150 }} />
+    </div>
+  )
+}
+
+function ButtonsEditor({ value, onChange, data }: { value: ButtonSpec[]; onChange: (v: ButtonSpec[]) => void; data: SiteData }) {
+  return (
+    <div style={{ display: 'grid', gap: 6 }}>
+      {value.map((btn, i) => <div key={i} style={{ border: '1px solid #EFEBE6', borderRadius: 8, padding: 8, display: 'grid', gap: 5 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input value={btn.label} maxLength={LIMITS.label} placeholder="Button words" onChange={e => onChange(value.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} style={formField} />
+          <select value={btn.style} onChange={e => onChange(value.map((x, j) => j === i ? { ...x, style: e.target.value as ButtonSpec['style'] } : x))} style={{ ...formField, width: 'auto' }}>{BUTTON_STYLES.map(x => <option key={x} value={x}>{x}</option>)}</select>
+          <button aria-label="Remove button" onClick={() => onChange(value.filter((_, j) => j !== i))} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button>
+        </div>
+        <LinkPicker value={btn.link} onChange={l => onChange(value.map((x, j) => j === i ? { ...x, link: l } : x))} data={data} />
+      </div>)}
+      {value.length < LIMITS.buttons && <button onClick={() => onChange([...value, { label: '', link: null, style: 'primary' }])} style={small}><Plus size={11} /> Add a button</button>}
+    </div>
+  )
+}
+
+/** "To be confirmed" (e.g. a figure to check with Harry): shown on the page as such, and never published to a public site. */
+function ConfirmFlag({ on, note, onChange }: { on?: boolean; note?: string; onChange: (on: boolean, note: string) => void }) {
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', fontSize: 11.5 }}>
+      <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 700, color: on ? '#7A5200' : '#8A847E' }}><input type="checkbox" checked={!!on} onChange={e => onChange(e.target.checked, note ?? '')} /> To be confirmed</label>
+      {on && <input value={note ?? ''} maxLength={LIMITS.note} placeholder="Who to check with" onChange={e => onChange(true, e.target.value)} style={{ ...formField, width: 200, fontSize: 11.5, padding: '4px 6px', background: '#FFF8E5' }} />}
+    </div>
+  )
+}
+
 function BlockForm({ block: b, onChange, data, images, onImagesChanged }: { block: Block; onChange: (b: Block) => void; data: SiteData; images: Img[]; onImagesChanged: () => void }) {
-  const markup = <div style={hint}>**bold**, _italic_, [words](https://…) for a link, and lines starting “- ” for a list. A blank line starts a new paragraph.</div>
+  const markup = <div style={hint}>**bold**, _italic_, [words](https://…) or [words](#section) for a link, and lines starting “- ” for a list. A blank line starts a new paragraph.</div>
+  const area = (value: string, set: (v: string) => void, rows = 3, max = LIMITS.text, ph = '') => <textarea value={value} rows={rows} maxLength={max} placeholder={ph} onChange={e => set(e.target.value)} style={{ ...formField, resize: 'vertical' }} />
+  const input = (value: string, set: (v: string) => void, ph: string, max = LIMITS.heading) => <input value={value} maxLength={max} placeholder={ph} onChange={e => set(e.target.value)} style={formField} />
   switch (b.type) {
-    case 'heading': return <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8 }}>
-      <input value={b.text} maxLength={LIMITS.heading} onChange={e => onChange({ ...b, text: e.target.value })} placeholder="Heading" style={formField} />
-      <select value={b.level} onChange={e => onChange({ ...b, level: e.target.value === '3' ? 3 : 2 })} style={{ ...formField, width: 'auto' }}><option value={2}>Section</option><option value={3}>Sub-section</option></select></div>
-    case 'text': return <div><textarea value={b.text} rows={5} maxLength={LIMITS.text} onChange={e => onChange({ ...b, text: e.target.value })} style={{ ...formField, resize: 'vertical' }} />{markup}</div>
+    case 'hero': return <div style={{ display: 'grid', gap: 8 }}>
+      {b.photoRemoved && <div style={{ fontSize: 11.5, color: TP_RED, fontWeight: 700 }}>Photo removed (consent withdrawn). Choose another or leave it without a photo.</div>}
+      <ImagePick media={b.media} alt={b.alt} images={images} siteId={data.site.id} onImagesChanged={onImagesChanged} onChange={(m, alt) => onChange({ ...b, media: m, alt, photoRemoved: undefined })} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>{input(b.kicker, v => onChange({ ...b, kicker: v }), 'Small line above (optional)', LIMITS.kicker)}{input(b.pill, v => onChange({ ...b, pill: v }), 'Pill note (optional)', 200)}</div>
+      {input(b.title, v => onChange({ ...b, title: v }), 'Main title (put **words** in stars for the accent colour)', LIMITS.heroTitle)}
+      {area(b.sub, v => onChange({ ...b, sub: v }), 3, LIMITS.heroSub, 'A sentence or two under the title')}
+      <ButtonsEditor value={b.buttons} onChange={v => onChange({ ...b, buttons: v })} data={data} />
+      {input(b.note, v => onChange({ ...b, note: v }), 'A short note under the buttons (optional)', 300)}
+      <div style={{ display: 'flex', gap: 12, fontSize: 12 }}>
+        <label><input type="radio" checked={b.size === 'large'} onChange={() => onChange({ ...b, size: 'large' })} /> Large</label>
+        <label><input type="radio" checked={b.size === 'small'} onChange={() => onChange({ ...b, size: 'small' })} /> Small</label>
+        <label><input type="checkbox" checked={b.crumb} onChange={e => onChange({ ...b, crumb: e.target.checked })} /> “Home · page” line</label>
+      </div></div>
+    case 'heading': return <div style={{ display: 'grid', gap: 6 }}>
+      {input(b.eyebrow ?? '', v => onChange({ ...b, eyebrow: v || undefined }), 'Small line above (optional)', LIMITS.kicker)}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 8, alignItems: 'center' }}>
+        {input(b.text, v => onChange({ ...b, text: v }), 'Heading')}
+        <select value={b.level} onChange={e => onChange({ ...b, level: e.target.value === '3' ? 3 : 2 })} style={{ ...formField, width: 'auto' }}><option value={2}>Section</option><option value={3}>Sub-section</option></select>
+        <label style={{ fontSize: 12 }}><input type="checkbox" checked={!!b.big} onChange={e => onChange({ ...b, big: e.target.checked || undefined })} /> Big</label>
+      </div></div>
+    case 'text': return <div>{area(b.text, v => onChange({ ...b, text: v }), 5)}{markup}
+      <select value={b.style ?? 'plain'} onChange={e => onChange({ ...b, style: e.target.value === 'plain' ? undefined : e.target.value as typeof b.style })} style={{ ...formField, width: 'auto', marginTop: 6 }}>{TEXT_STYLES.map(x => <option key={x} value={x}>{{ plain: 'Normal text', lead: 'Large intro text', small: 'Small print', ticks: 'Ticked list', chips: 'Tags', lines: 'Contact lines (✉️ / 📞 first)' }[x]}</option>)}</select></div>
     case 'image': return <div style={{ display: 'grid', gap: 8 }}>
       {b.photoRemoved && <div style={{ fontSize: 11.5, color: TP_RED, fontWeight: 700 }}>Photo removed (consent withdrawn). Choose another or remove this block.</div>}
       <ImagePick media={b.media} alt={b.alt} images={images} siteId={data.site.id} onImagesChanged={onImagesChanged} onChange={(m, alt) => onChange({ ...b, media: m, alt, photoRemoved: undefined })} />
-      <input value={b.caption} maxLength={LIMITS.caption} onChange={e => onChange({ ...b, caption: e.target.value })} placeholder="Caption (optional)" style={formField} /></div>
+      {input(b.caption, v => onChange({ ...b, caption: v }), 'Caption (optional)', LIMITS.caption)}</div>
     case 'button': return <div style={{ display: 'grid', gap: 8 }}>
-      <input value={b.label} maxLength={LIMITS.label} onChange={e => onChange({ ...b, label: e.target.value })} placeholder="Button words" style={formField} />
+      <div style={{ display: 'flex', gap: 6 }}>{input(b.label, v => onChange({ ...b, label: v }), 'Button words', LIMITS.label)}
+        <select value={b.style ?? 'primary'} onChange={e => onChange({ ...b, style: e.target.value === 'primary' ? undefined : e.target.value as typeof b.style })} style={{ ...formField, width: 'auto' }}>{BUTTON_STYLES.map(x => <option key={x} value={x}>{x}</option>)}</select></div>
       <LinkPicker value={b.link} onChange={l => onChange({ ...b, link: l })} data={data} /></div>
-    case 'cards': return <div style={{ display: 'grid', gap: 10 }}>
-      {b.items.map((c, i) => <div key={i} style={{ border: '1px solid #EFEBE6', borderRadius: 10, padding: 10, display: 'grid', gap: 6 }}>
-        <div style={{ display: 'flex', gap: 6 }}><input value={c.title} maxLength={LIMITS.cardTitle} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, title: e.target.value } : x) })} placeholder={`Card ${i + 1} title`} style={formField} />
-          <button aria-label="Remove card" onClick={() => onChange({ ...b, items: b.items.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button></div>
-        <textarea value={c.text} rows={2} maxLength={LIMITS.cardText} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, text: e.target.value } : x) })} placeholder="Text" style={{ ...formField, resize: 'vertical' }} />
-        <ImagePick media={c.media} alt={c.alt} images={images} siteId={data.site.id} onImagesChanged={onImagesChanged} onChange={(m, alt) => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, media: m, alt, photoRemoved: undefined } : x) })} />
-        <LinkPicker value={c.link} onChange={l => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, link: l } : x) })} data={data} />
-      </div>)}
-      {b.items.length < LIMITS.cards && <button onClick={() => onChange({ ...b, items: [...b.items, { title: '', text: '', media: null, alt: '', link: null }] })} style={small}><Plus size={11} /> Add a card</button>}</div>
+    case 'cards': {
+      const style = b.style ?? 'plain'
+      const setItem = (i: number, patch: Partial<typeof b.items[number]>) => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, ...patch } : x) })
+      return <div style={{ display: 'grid', gap: 10 }}>
+        <select value={style} onChange={e => onChange({ ...b, style: e.target.value === 'plain' ? undefined : e.target.value as typeof b.style })} style={{ ...formField, width: 'auto' }}>{CARD_STYLES.map(x => <option key={x} value={x}>{{ plain: 'Cards', icon: 'Cards with icons', number: 'Numbered cards', person: 'People', quote: 'Quotes', step: 'Steps', doc: 'Document links' }[x]}</option>)}</select>
+        {b.items.map((c, i) => <div key={i} style={{ border: `1px solid ${c.unconfirmed ? '#F3D48B' : '#EFEBE6'}`, background: c.unconfirmed ? '#FFFBEF' : undefined, borderRadius: 10, padding: 10, display: 'grid', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6 }}>{input(c.title, v => setItem(i, { title: v }), style === 'quote' ? 'Who said it' : style === 'person' ? 'Name' : `Card ${i + 1} title`, LIMITS.cardTitle)}
+            <button aria-label="Remove card" onClick={() => onChange({ ...b, items: b.items.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button></div>
+          {(style === 'person' || style === 'doc') && input(c.subtitle ?? '', v => setItem(i, { subtitle: v || undefined }), style === 'person' ? 'Role' : 'Small line', 120)}
+          {style === 'step' && input(c.kicker ?? '', v => setItem(i, { kicker: v || undefined }), 'Small line above, e.g. WEEKS 1 & 2', LIMITS.kicker)}
+          {(style === 'number' || style === 'person') && input(c.number ?? '', v => setItem(i, { number: v || undefined }), style === 'person' ? 'Initials' : 'Number, e.g. 01', 8)}
+          {(style === 'icon' || style === 'doc') && <select value={c.icon ?? ''} onChange={e => setItem(i, { icon: e.target.value || undefined })} style={{ ...formField, width: 'auto' }}><option value="">No icon</option>{CARD_ICONS.map(x => <option key={x} value={x}>{x}</option>)}</select>}
+          {area(c.text, v => setItem(i, { text: v }), 2, LIMITS.cardText, style === 'quote' ? 'The quote' : 'Text')}
+          {style === 'plain' && <ImagePick media={c.media} alt={c.alt} images={images} siteId={data.site.id} onImagesChanged={onImagesChanged} onChange={(m, alt) => setItem(i, { media: m, alt, photoRemoved: undefined })} />}
+          {(style === 'plain' || style === 'doc') && <LinkPicker value={c.link} onChange={l => setItem(i, { link: l })} data={data} />}
+          <ConfirmFlag on={c.unconfirmed} note={c.note} onChange={(on, note) => setItem(i, { unconfirmed: on || undefined, note: on ? note : undefined })} />
+        </div>)}
+        {b.items.length < LIMITS.cards && <button onClick={() => onChange({ ...b, items: [...b.items, { title: '', text: '', media: null, alt: '', link: null }] })} style={small}><Plus size={11} /> Add a card</button>}</div>
+    }
     case 'faq': return <div style={{ display: 'grid', gap: 8 }}>
       {b.items.map((q, i) => <div key={i} style={{ display: 'grid', gap: 4 }}>
-        <div style={{ display: 'flex', gap: 6 }}><input value={q.q} maxLength={LIMITS.q} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, q: e.target.value } : x) })} placeholder="Question" style={formField} />
+        <div style={{ display: 'flex', gap: 6 }}>{input(q.q, v => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, q: v } : x) }), 'Question', LIMITS.q)}
           <button aria-label="Remove question" onClick={() => onChange({ ...b, items: b.items.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button></div>
-        <textarea value={q.a} rows={2} maxLength={LIMITS.a} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, a: e.target.value } : x) })} placeholder="Answer" style={{ ...formField, resize: 'vertical' }} /></div>)}
+        {area(q.a, v => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, a: v } : x) }), 2, LIMITS.a, 'Answer')}</div>)}
       {b.items.length < LIMITS.faq && <button onClick={() => onChange({ ...b, items: [...b.items, { q: '', a: '' }] })} style={small}><Plus size={11} /> Add a question</button>}</div>
     case 'stats': return <div style={{ display: 'grid', gap: 6 }}>
-      {b.items.map((s, i) => <div key={i} style={{ display: 'grid', gridTemplateColumns: '90px 1fr 1fr auto', gap: 6 }}>
-        <input value={s.value} maxLength={LIMITS.statValue} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, value: e.target.value } : x) })} placeholder="86%" style={formField} />
-        <input value={s.label} maxLength={LIMITS.statLabel} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, label: e.target.value } : x) })} placeholder="What it measures" style={formField} />
-        <input value={s.url} maxLength={LIMITS.url} onChange={e => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, url: e.target.value } : x) })} placeholder="Source link (optional)" style={formField} />
-        <button aria-label="Remove figure" onClick={() => onChange({ ...b, items: b.items.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button></div>)}
-      {b.items.length < LIMITS.stats && <button onClick={() => onChange({ ...b, items: [...b.items, { value: '', label: '', url: '' }] })} style={small}><Plus size={11} /> Add a figure</button>}</div>
-    case 'form': return <div><textarea value={b.intro} rows={2} maxLength={LIMITS.intro} onChange={e => onChange({ ...b, intro: e.target.value })} placeholder="A line above the form (optional)" style={{ ...formField, resize: 'vertical' }} />
+      <select value={b.style ?? 'tiles'} onChange={e => onChange({ ...b, style: e.target.value === 'tiles' ? undefined : e.target.value as typeof b.style })} style={{ ...formField, width: 'auto' }}>{STATS_STYLES.map(x => <option key={x} value={x}>{{ tiles: 'Tiles', band: 'A row with dividers', list: 'A list', chips: 'Small boxes' }[x]}</option>)}</select>
+      {b.items.map((st, i) => <div key={i} style={{ display: 'grid', gap: 4, border: `1px solid ${st.unconfirmed ? '#F3D48B' : '#EFEBE6'}`, background: st.unconfirmed ? '#FFFBEF' : undefined, borderRadius: 8, padding: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 1fr auto', gap: 6 }}>
+          {input(st.value, v => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, value: v } : x) }), '86%', LIMITS.statValue)}
+          {input(st.label, v => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, label: v } : x) }), 'What it measures', LIMITS.statLabel)}
+          {input(st.url, v => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, url: v } : x) }), 'Source link (optional)', LIMITS.url)}
+          <button aria-label="Remove figure" onClick={() => onChange({ ...b, items: b.items.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button></div>
+        <ConfirmFlag on={st.unconfirmed} note={st.note} onChange={(on, note) => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, unconfirmed: on || undefined, note: on ? note : undefined } : x) })} />
+      </div>)}
+      {b.items.length < LIMITS.stats && <button onClick={() => onChange({ ...b, items: [...b.items, { value: '', label: '', url: '' }] })} style={small}><Plus size={11} /> Add a figure</button>}
+      {input(b.sources ?? '', v => onChange({ ...b, sources: v || undefined }), 'Where the figures come from (optional)', LIMITS.sources)}</div>
+    case 'quote': return <div style={{ display: 'grid', gap: 6 }}>
+      {b.quotes.map((q, i) => <div key={i} style={{ display: 'flex', gap: 6 }}>{area(q, v => onChange({ ...b, quotes: b.quotes.map((x, j) => j === i ? v : x) }), 2, LIMITS.quote, 'The quote')}
+        {b.quotes.length > 1 && <button aria-label="Remove" onClick={() => onChange({ ...b, quotes: b.quotes.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button>}</div>)}
+      {b.quotes.length < LIMITS.quotes && <button onClick={() => onChange({ ...b, quotes: [...b.quotes, ''] })} style={small}><Plus size={11} /> Add a paragraph</button>}
+      {input(b.who, v => onChange({ ...b, who: v }), 'Who said it', 160)}
+      <ConfirmFlag on={b.unconfirmed} note={b.note} onChange={(on, note) => onChange({ ...b, unconfirmed: on || undefined, note: on ? note : undefined })} /></div>
+    case 'callout': return <div style={{ display: 'grid', gap: 6 }}>
+      <select value={b.style} onChange={e => onChange({ ...b, style: e.target.value as typeof b.style })} style={{ ...formField, width: 'auto' }}>{CALLOUT_STYLES.map(x => <option key={x} value={x}>{{ red: 'Brand colour', dark: 'Dark', light: 'Light', card: 'White card' }[x]}</option>)}</select>
+      {input(b.kicker, v => onChange({ ...b, kicker: v }), 'Small line above (optional)', LIMITS.kicker)}
+      {input(b.title, v => onChange({ ...b, title: v }), 'Title')}
+      {area(b.text, v => onChange({ ...b, text: v }), 3)}{markup}
+      <ButtonsEditor value={b.buttons} onChange={v => onChange({ ...b, buttons: v })} data={data} />
+      {input(b.small, v => onChange({ ...b, small: v }), 'Small print under the buttons (optional)', 300)}</div>
+    case 'logos': return <div style={{ display: 'grid', gap: 8 }}>
+      {input(b.title, v => onChange({ ...b, title: v }), 'Title, e.g. PARTNERS (optional)')}
+      {b.items.map((l, i) => <div key={i} style={{ border: '1px solid #EFEBE6', borderRadius: 8, padding: 8, display: 'grid', gap: 5 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}><div style={{ flex: 1 }}><ImagePick media={l.media} alt={l.alt} images={images} siteId={data.site.id} onImagesChanged={onImagesChanged} onChange={(m, alt) => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, media: m, alt, photoRemoved: undefined } : x) })} /></div>
+          <button aria-label="Remove logo" onClick={() => onChange({ ...b, items: b.items.filter((_, j) => j !== i) })} style={{ ...small, padding: 5, color: TP_RED }}><Trash2 size={11} /></button></div>
+        <LinkPicker value={l.link} onChange={lk => onChange({ ...b, items: b.items.map((x, j) => j === i ? { ...x, link: lk } : x) })} data={data} /></div>)}
+      {b.items.length < LIMITS.logos && <button onClick={() => onChange({ ...b, items: [...b.items, { media: null, alt: '', link: null }] })} style={small}><Plus size={11} /> Add a logo</button>}</div>
+    case 'form': return <div>{area(b.intro, v => onChange({ ...b, intro: v }), 2, LIMITS.intro, 'A line above the form (optional)')}
       <div style={hint}>Messages go to this website’s own inbox, set up by Lumio. Visitors see a phone number if a message can’t send{data.render.fallbackPhone ? ` (${data.render.fallbackPhone})` : ''}.</div></div>
-    case 'sessions': return <div><textarea value={b.intro} rows={2} maxLength={LIMITS.intro} onChange={e => onChange({ ...b, intro: e.target.value })} placeholder="A line above the sessions (optional)" style={{ ...formField, resize: 'vertical' }} />
-      <div style={hint}>Lists your community sessions from Venues ({data.sessions.filter(s => s.status === 'running').length} running) as they are when you publish.</div></div>
-    case 'notice': return <div style={{ display: 'grid', gap: 6 }}><textarea value={b.text} rows={2} maxLength={LIMITS.notice} onChange={e => onChange({ ...b, text: e.target.value })} placeholder="The notice" style={{ ...formField, resize: 'vertical' }} />
-      <label><span style={formLabel}>Show until (it hides itself after this day)</span><input type="date" value={b.until} onChange={e => onChange({ ...b, until: e.target.value })} style={{ ...formField, width: 'auto' }} /></label></div>
+    case 'sessions': return <div>{area(b.intro, v => onChange({ ...b, intro: v }), 2, LIMITS.intro, 'A line above the sessions (optional)')}
+      <div style={hint}>Lists your community sessions from Venues ({data.sessions.filter(x => x.status === 'running').length} running) as they are when you publish.</div></div>
+    case 'notice': return <div style={{ display: 'grid', gap: 6 }}>{input(b.title ?? '', v => onChange({ ...b, title: v || undefined }), 'Title (optional)')}
+      {area(b.text, v => onChange({ ...b, text: v }), 2, LIMITS.notice, 'The notice')}
+      <label><span style={formLabel}>Show until (optional: it hides itself after this day)</span><input type="date" value={b.until} onChange={e => onChange({ ...b, until: e.target.value })} style={{ ...formField, width: 'auto' }} /></label></div>
     case 'social': return <div style={hint}>Shows your social links from Settings → Organisation.</div>
   }
 }
@@ -384,8 +490,13 @@ function AddPage({ siteId, onClose, onDone }: { siteId: string; onClose: () => v
 }
 
 // ── Publish ─────────────────────────────────────────────────────────────────
-function PublishDialog({ data, changed, onClose, onDone }: { data: SiteData; changed: number; onClose: () => void; onDone: (t: string) => void }) {
+function PublishDialog({ data, images, changed, onClose, onDone }: { data: SiteData; images: Img[]; changed: number; onClose: () => void; onDone: (t: string) => void }) {
   const [note, setNote] = useState('')
+  // What isn't confirmed yet: fine on a private preview address, refused on a public site.
+  const visible = data.pages.filter(p => !p.hidden)
+  const unconfirmed = visible.flatMap(p => unconfirmedItems(p.draft ?? []).map(u => ({ ...u, page: p.title })))
+  const used = new Set(visible.flatMap(p => JSON.stringify(p.draft ?? []).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? []))
+  const pendingPhotos = images.filter(i => i.consent_pending && !i.withdrawn_at && used.has(i.id))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const live = data.pages.filter(p => !p.hidden).length
@@ -401,6 +512,11 @@ function PublishDialog({ data, changed, onClose, onDone }: { data: SiteData; cha
     <Modal title={`Publish ${changed || live} ${(changed || live) === 1 ? 'page' : 'pages'} to ${data.site.name}?`} onClose={onClose}>
       <div style={{ background: data.site.colour, color: '#fff', borderRadius: 8, padding: '7px 10px', fontSize: 12.5, fontWeight: 900, marginBottom: 10 }}>{data.site.name}{data.site.note ? `: ${data.site.note}` : ''}</div>
       <div style={{ fontSize: 12.5, color: TP_DARK, lineHeight: 1.5 }}>Every visible page goes live together at <b>{data.site.publicUrl}</b>. The previous version is kept, so you can switch back from the Publish log.</div>
+      {(unconfirmed.length > 0 || pendingPhotos.length > 0) && <div style={{ marginTop: 10, background: '#FFF8E5', border: '1px solid #F3D48B', borderRadius: 8, padding: '8px 10px', fontSize: 12, color: '#5F4207', lineHeight: 1.5 }}>
+        {pendingPhotos.length > 0 && <div><b>{pendingPhotos.length} {pendingPhotos.length === 1 ? 'photo still needs' : 'photos still need'} photo consent confirming</b> ({[...new Set(pendingPhotos.map(i => i.consent_note).filter(Boolean))].join('; ') || 'see Photos'}).</div>}
+        {unconfirmed.length > 0 && <div><b>{unconfirmed.length} {unconfirmed.length === 1 ? 'figure or quote is' : 'figures or quotes are'} marked “to be confirmed”</b>{[...new Set(unconfirmed.map(u => u.note).filter(Boolean))].length ? ` (${[...new Set(unconfirmed.map(u => u.note).filter(Boolean))].join('; ')})` : ''}, and show on the page as such.</div>}
+        <div style={{ marginTop: 4 }}>{data.site.noindex ? 'Fine on this private preview address. A public site won’t publish until they’re confirmed.' : 'This site is public, so it won’t publish until they’re confirmed.'}</div>
+      </div>}
       <label style={{ display: 'block', marginTop: 10 }}><span style={formLabel}>Note (optional)</span><input value={note} maxLength={200} onChange={e => setNote(e.target.value)} placeholder="What changed" style={formField} /></label>
       {err && <div role="alert" style={{ color: TP_RED, fontSize: 12, fontWeight: 700, marginTop: 8 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
@@ -489,7 +605,7 @@ function PublishLog({ data, onChanged }: { data: SiteData; onChanged: (t: string
 }
 
 // ── Photos ──────────────────────────────────────────────────────────────────
-function Photos({ siteId, images, canWithdraw, onChanged, onPick }: { siteId: string; images: Img[]; canWithdraw: boolean; onChanged: () => void; onPick?: (i: Img) => void }) {
+function Photos({ siteId, hqId, images, canWithdraw, onChanged, onPick }: { siteId: string; hqId?: string; images: Img[]; canWithdraw: boolean; onChanged: () => void; onPick?: (i: Img) => void }) {
   const [file, setFile] = useState<File | null>(null)
   const [alt, setAlt] = useState('')
   const [consent, setConsent] = useState(false)
@@ -507,8 +623,15 @@ function Photos({ siteId, images, canWithdraw, onChanged, onPick }: { siteId: st
     if (!r.ok) { setMsg({ ok: false, text: j.error ?? 'That photo couldn’t be uploaded.' }); return }
     setFile(null); setAlt(''); setConsent(false); setMsg({ ok: true, text: 'Added to the library.' }); onChanged()
   }
+  async function confirmConsent(i: Img) {
+    const r = await impactFetch('/api/impact/website/media', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ site: siteId, id: i.id, action: 'confirm-consent' }) })
+    const j = await json(r)
+    setMsg(r.ok ? { ok: true, text: 'Photo consent confirmed, and recorded with your name.' } : { ok: false, text: j.error ?? 'That couldn’t be saved.' })
+    onChanged()
+  }
   async function withdraw(i: Img) {
-    const r = await impactFetch(`/api/impact/media/${i.id}/withdraw`, { method: 'POST' })
+    // To the site's own organisation (the editor can be open on another org's site).
+    const r = await impactFetch(`/api/impact/media/${i.id}/withdraw`, { method: 'POST', headers: hqId ? { [ORG_HEADER]: hqId } : {} })
     const j = await json(r)
     setConfirm(null)
     setMsg(r.ok ? { ok: true, text: `Withdrawn: removed from pages, history and every kept copy of the site${j.counts?.sitesRepublished ? ', and the site was republished' : ''}.` } : { ok: false, text: j.error ?? 'It couldn’t be withdrawn.' })
@@ -521,9 +644,11 @@ function Photos({ siteId, images, canWithdraw, onChanged, onPick }: { siteId: st
         {images.filter(i => !i.withdrawn_at).map(i => (
           <div key={i.id} style={{ border: '1px solid #EFEBE6', borderRadius: 8, overflow: 'hidden' }}>
             <button onClick={() => onPick?.(i)} disabled={!onPick} style={{ all: 'unset', cursor: onPick ? 'pointer' : 'default', display: 'block', width: '100%' }}>
-              {i.preview && <img src={i.preview} alt={i.alt} style={{ width: '100%', height: 84, objectFit: 'cover', display: 'block' }} />}
+              {i.preview && <img src={i.preview} alt={i.alt} style={{ width: '100%', height: 84, objectFit: i.source === 'import' && !i.consent_pending ? 'contain' : 'cover', background: '#F7F5F2', display: 'block' }} />}
             </button>
             <div style={{ fontSize: 10.5, color: '#6B6560', padding: '4px 6px', lineHeight: 1.3 }}>{i.alt}</div>
+            {i.source === 'import' && <div style={{ fontSize: 10, color: '#8A847E', padding: '0 6px 4px' }}>Imported from the live site</div>}
+            {i.consent_pending && <div style={{ margin: '0 6px 6px', background: '#FFF3CD', color: '#7A5200', borderRadius: 6, padding: '3px 6px', fontSize: 10.5, fontWeight: 800 }}>{i.consent_note || 'Photo consent to be confirmed'}{canWithdraw && !onPick && <button onClick={() => confirmConsent(i)} style={{ ...small, display: 'block', marginTop: 4, fontSize: 10.5, padding: '3px 7px' }}>Consent confirmed</button>}</div>}
             {canWithdraw && !onPick && <button onClick={() => setConfirm(i)} style={{ ...small, margin: '0 6px 6px', color: TP_RED, fontSize: 10.5 }}><ShieldAlert size={10} /> Withdraw photo</button>}
           </div>
         ))}

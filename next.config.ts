@@ -73,7 +73,7 @@ const nextConfig: NextConfig = {
     {
       source: '/api/impact/website/preview',
       headers: [
-        { key: 'Content-Security-Policy', value: "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" },
+        { key: 'Content-Security-Policy', value: "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'" },
         { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
       ],
     },

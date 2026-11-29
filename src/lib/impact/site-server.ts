@@ -12,8 +12,9 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import type { SupabaseClient, User } from '@supabase/supabase-js'
-import { blockMedia, cleanBlocks, type Block } from './site-blocks'
-import { renderPage, robotsTxt, siteCss, sitemapXml, SITE_JS, pageFile, type MenuPage, type RenderSite, type SessionLine, type SiteDesign } from './site-render'
+import { blockMedia, cleanBlocks, unconfirmedItems, type Block } from './site-blocks'
+import { designMedia, renderPage, robotsTxt, siteCss, sitemapXml, SITE_JS, pageFile, type MenuPage, type RenderSite, type SessionLine, type SiteDesign } from './site-render'
+import { SITE_FONT_FILES } from './site-fonts'
 import { currentRelease, listReleases, pruneReleases, removeMediaEverywhere, sitesRoot, switchCurrent, writeRelease } from './site-files'
 import { MEDIA_BUCKET } from './media-server'
 import { siteFormConfig, type SiteFormConfig } from './site-form'
@@ -141,12 +142,19 @@ export async function publishSite(service: SupabaseClient, site: SiteRow, o: { b
     if (new Set(out.map(x => x.path)).size !== out.length) return fail('Two pages have the same address.')
     if (!out.some(x => x.path === '')) return fail('The site needs a home page (a page with an empty address).')
 
-    // Images: only the library's own, not withdrawn, copied into the release.
-    const mediaIds = [...new Set(out.flatMap(x => blockMedia(x.v.blocks)))]
+    // A site search engines can see never shows a photo whose consent isn't confirmed, or
+    // a figure or quote marked "to be confirmed". (Preview addresses are noindex.)
+    if (!site.noindex) {
+      const pending = out.flatMap(x => unconfirmedItems(x.v.blocks).map(u => `“${x.v.title}”: ${u.what}`))
+      if (pending.length) return fail(`Some figures or quotes are still marked “to be confirmed”, so this site can’t go public yet: ${pending.slice(0, 3).join('; ')}${pending.length > 3 ? '…' : ''}`)
+    }
+    // Images: only the library's own (this org's), not withdrawn, copied into the release.
+    const mediaIds = [...new Set([...out.flatMap(x => blockMedia(x.v.blocks)), ...designMedia(site.design ?? {})])]
     const files = new Map<string, string | Uint8Array>()
     const sizes: Record<string, { width: number; height: number }> = {}
     if (mediaIds.length) {
-      const { data: m } = await service.from('impact_media').select('id, path, width, height, withdrawn_at').eq('hq_id', site.hq_id).in('id', mediaIds)
+      const { data: m } = await service.from('impact_media').select('id, path, width, height, withdrawn_at, consent_pending').eq('hq_id', site.hq_id).in('id', mediaIds)
+      if (!site.noindex && (m ?? []).some(r => r.consent_pending && !r.withdrawn_at)) return fail('A photo on this site still needs its photo consent confirming, so the site can’t go public yet. Confirm it in Photos, or take it off the page.')
       for (const row of m ?? []) {
         if (row.withdrawn_at) continue
         const dl = await service.storage.from(MEDIA_BUCKET).download(row.path as string)
@@ -165,7 +173,9 @@ export async function publishSite(service: SupabaseClient, site: SiteRow, o: { b
       const images = Object.fromEntries(Object.entries(sizes).map(([id, s]) => [id, { src: `${pre}media/${id}.webp`, ...s }]))
       files.set(pageFile(x.path), renderPage(render, { id: x.page.id, path: x.path, title: x.v.title, seoTitle: x.v.seo_title, seoDescription: x.v.seo_description, blocks: x.v.blocks }, { pages: menu, images, sessions, social, today, mode: 'publish' }))
     }
-    files.set('assets/site.css', siteCss(render.design))
+    files.set('assets/site.css', siteCss(render.design, ''))
+    const font = render.design.font ? SITE_FONT_FILES[render.design.font] : undefined
+    if (font) for (const [w, b64] of Object.entries(font)) files.set(`assets/fonts/${render.design.font}-${w}.woff2`, new Uint8Array(Buffer.from(b64, 'base64')))
     files.set('assets/site.js', SITE_JS)
     files.set('sitemap.xml', sitemapXml(render, out.map(x => ({ path: x.path, lastmod: x.v.created_at }))))
     files.set('robots.txt', robotsTxt(render))

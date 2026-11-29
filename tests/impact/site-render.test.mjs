@@ -66,3 +66,33 @@ test('preview mode: styles inline, no script, links stay in the preview', () => 
   const html = R.renderPage(site(), page([{ id: 'c', type: 'button', label: 'Home', link: { kind: 'page', page: P1 } }]), ctx({ mode: 'preview' }))
   assert.ok(html.includes('<style>') && !html.includes('<script') && html.includes('href="#page-home"') && html.includes('noindex'))
 })
+
+test('sections: bands, columns, anchors; hero photo as an <img> (no inline style); the menu folds on phones', () => {
+  const html = R.renderPage(site({ design: { navButtons: [{ label: 'Support', link: { kind: 'page', page: P1 } }], css: '.x{color:red}', footerText: '**Registration.** Applied', copyright: '© {year} Brackenmoor Trust.' } }), page([
+    { id: 'h', type: 'hero', title: 'LEARN. **PLAY.**', sub: 'Sub', kicker: 'FREE', pill: 'Applied', crumb: true, buttons: [{ label: 'Go', link: { kind: 'anchor', anchor: 'sessions' }, style: 'secondary' }], note: 'Note', media: IMG, alt: 'Children playing', size: 'large' },
+    { id: 'a', type: 'heading', text: 'Left', level: 2, band: 'ink', column: 'left', anchor: 'sessions' },
+    { id: 'b', type: 'text', text: 'Right', band: 'ink', column: 'right' },
+    { id: 'c', type: 'stats', style: 'chips', items: [{ value: '13,000+', label: 'families', url: '', unconfirmed: true }], band: 'white' },
+    { id: 'd', type: 'text', style: 'lines', text: '✉️ [Write to us](#sessions)\n📞 [01234 567890](tel:01234567890)', band: 'white' },
+  ], { path: '' }), ctx({ images: { [IMG]: { src: 'media/x.webp', width: 800, height: 600 } } }))
+  assert.ok(!/ style="/.test(html), 'nothing styled inline (the preview address’s security policy forbids it)')
+  assert.ok(html.includes('<img src="media/x.webp" alt="Children playing"') && html.includes('class="hero-bg"'))
+  assert.ok(html.includes('<h1>LEARN. <span class="accent">PLAY.</span></h1>') && !html.includes('page-head'), 'a page with a hero has no extra title')
+  assert.ok(html.includes('<div class="crumb">Home · About &lt;us&gt;</div>'))
+  assert.ok(html.includes('<a class="btn alt" href="#sessions">Go</a>'))
+  assert.ok(html.includes('<section class="band band-ink" id="sessions"><div class="wrap"><div class="cols"><div class="col"><h2>Left</h2></div><div class="col"><div class="text"><p>Right</p></div></div></div></div></section>'))
+  assert.ok(html.includes('<span class="tbc">To be confirmed</span>'), 'an unconfirmed figure says so on the page')
+  assert.ok(html.includes('<div class="cline"><span class="ic" aria-hidden="true">✉️</span><span><a href="#sessions">Write to us</a></span></div>'))
+  assert.ok(html.includes('<button class="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav">') && html.includes('id="nav"'))
+  assert.ok(html.includes('<a class="btn" href="./">Support</a>') && html.includes('<strong>Registration.</strong> Applied') && html.includes('© 2026 Brackenmoor Trust.'))
+  assert.match(R.siteCss(site().design), /\.burger/)
+  assert.ok(R.siteCss({ css: '.x{color:red}' }).trimEnd().endsWith('.x{color:red}'), 'the site’s own CSS comes last')
+  assert.match(R.SITE_JS, /classList\.toggle\('open'\)/)
+})
+
+test('fonts: bundled, from the release when published, inline in the preview; design images listed for publishing', () => {
+  assert.match(R.siteCss({ font: 'poppins' }, ''), /url\(fonts\/poppins-400\.woff2\)/)
+  assert.match(R.siteCss({ font: 'poppins' }, null), /url\(data:font\/woff2;base64,/)
+  assert.doesNotMatch(R.siteCss({ font: 'segoe' }, ''), /@font-face/)
+  assert.deepEqual(R.designMedia({ logoMedia: IMG, footerLogoMedia: 'bad', faviconMedia: P1 }), [IMG, P1])
+})

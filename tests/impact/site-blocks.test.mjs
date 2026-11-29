@@ -87,3 +87,39 @@ test('page details: addresses are slugs, never paths; reserved names refused; co
   assert.match(B.cleanPageDetails({ path: 'x', title: 'X', seoDescription: 'y'.repeat(161) }).problems[0].message, /at most 160/)
   assert.match(B.cleanPageDetails({ path: 'x', title: '' }).problems[0].message, /name for the menu/)
 })
+
+test('new blocks (244): hero, quote, callout, logos; layout fields; anchors', () => {
+  const r = B.cleanBlocks([
+    { id: 'h', type: 'hero', title: 'LEARN. **PLAY.**', sub: 'Hi', media: IMG, alt: '', buttons: [{ label: 'Go', link: { kind: 'anchor', anchor: 'sessions' }, style: 'ghost' }, { label: 'Bad', link: { kind: 'url', url: 'javascript:x' } }], size: 'small', crumb: true, band: 'ink', column: 'middle', anchor: 'Top!' },
+    { id: 'q', type: 'quote', quotes: ['One', '', 'Two'], who: 'Harry', unconfirmed: true, note: 'Check with Harry' },
+    { id: 'c', type: 'callout', title: 'Partner', text: 'See [us](#contact)', buttons: [], style: 'neon' },
+    { id: 'l', type: 'logos', items: [{ media: IMG, alt: 'Zsig' }, { media: null, alt: '' }] },
+    { id: 'e', type: 'heading', eyebrow: 'Ways to support', text: '' },
+  ], ctx)
+  const [h, q, c, l] = r.blocks
+  assert.equal(h.alt, '')
+  assert.ok(r.problems.some(p => p.blockId === 'h' && p.field === 'alt'), 'a hero photo needs alt text')
+  assert.ok(r.problems.some(p => p.blockId === 'h' && /Links must start/.test(p.message)), 'hero buttons are checked like any link')
+  assert.deepEqual(h.buttons[0], { label: 'Go', link: { kind: 'anchor', anchor: 'sessions' }, style: 'ghost' })
+  assert.equal(h.band, 'ink'); assert.equal(h.column, undefined, 'only left/right'); assert.equal(h.anchor, undefined, 'anchors are slugs')
+  assert.deepEqual(q.quotes, ['One', 'Two']); assert.equal(q.note, 'Check with Harry')
+  assert.equal(c.style, 'red', 'unknown style → the default'); assert.ok(!r.problems.some(p => p.blockId === 'c'), 'an in-page (#section) link in text is fine')
+  assert.ok(r.problems.some(p => p.blockId === 'l' && /logo from the library/.test(p.message)))
+  assert.ok(!r.problems.some(p => p.blockId === 'e'), 'a heading can be just its small line')
+  assert.deepEqual(B.blockMedia(r.blocks).sort(), [IMG])
+  assert.deepEqual(B.unconfirmedItems(r.blocks), [{ blockId: 'q', what: '“One”', note: 'Check with Harry' }])
+  assert.match(B.cleanBlocks([{ id: 'x', type: 'button', label: 'Go', link: { kind: 'anchor', anchor: '../x' } }], ctx).problems[0].message, /section on this page/)
+  assert.match(B.cleanBlocks([{ id: 'x', type: 'text', text: '[x](#../../etc)' }], ctx).problems[0].message, /Links must start/, 'only #slug anchors')
+})
+
+test('figures and cards can be flagged “to be confirmed”; notices may have no end date', () => {
+  const r = B.cleanBlocks([
+    { id: 's', type: 'stats', style: 'chips', sources: 'From registers', items: [{ value: '13,000+', label: 'families', url: '', unconfirmed: true, note: 'Check with Harry' }, { value: '72%', label: 'not active', url: '' }] },
+    { id: 'k', type: 'cards', style: 'quote', items: [{ title: '— Parent', text: 'Great', media: null, alt: '', link: null, unconfirmed: true }] },
+    { id: 'n', type: 'notice', title: 'Registration status', text: 'Applied.', until: '' },
+  ], ctx)
+  assert.deepEqual(r.problems, [])
+  assert.equal(r.blocks[0].style, 'chips'); assert.equal(r.blocks[0].sources, 'From registers')
+  assert.deepEqual(B.unconfirmedItems(r.blocks).map(u => u.what), ['13,000+ families', '— Parent'])
+  assert.equal(r.blocks[2].title, 'Registration status')
+})
