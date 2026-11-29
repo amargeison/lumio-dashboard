@@ -34,7 +34,6 @@ import ParentApp from '@/app/tenproject/[slug]/_components/ParentApp'
 import { CoachView, TenorView, type CoachSection, type TenorSection } from '@/app/tenproject/[slug]/_components/RegisterViews'
 import { useCommsUnread } from '@/app/tenproject/[slug]/_components/LiveComms'
 import { CoachMessages } from '@/app/tenproject/[slug]/_components/CoachMessages'
-import WebsiteTab from '@/app/tenproject/[slug]/_components/WebsiteTab'
 
 // Roles offered by SportsDemoGate's wizard (it wants emoji icons). Mirrors
 // rolesFor() below one-for-one; that keeps the lucide icons the chrome uses.
@@ -430,6 +429,8 @@ function ImpactPortalInner({ session, slug, onSignOut, lockTo, switchTo }: { ses
   const activeSection =
     role === 'hq' ? hqSection : role === 'school' ? schoolSection : role === 'coach' ? coachSection : role === 'tenor' ? tenorSection : 'app'
   function setSection(id: string) {
+    // The Website editor has its own address (full width, with deep links).
+    if (role === 'hq' && id === 'website' && mode === 'live') { window.location.href = `/impact/${slug}/editor`; return }
     if (role === 'hq') setHqSection(id as HqTab)
     else if (role === 'school') setSchoolSection(id as SchoolSection)
     else if (role === 'coach') setCoachSection(id as CoachSection | 'messages')
@@ -608,16 +609,9 @@ function PortalAt({ slug }: { slug: string }) {
       )
     }
     if (m.role === 'website') {
-      // A website editor: the Website section only, nothing else of the org.
-      return (
-        <ImpactDataProvider value={ctx}>
-          <div style={{ background: TP_DARK, height: 52, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', boxSizing: 'border-box' }}>
-            <span style={{ color: '#fff', fontSize: 13, fontWeight: 800 }}>{ctx.brand.org} · Website</span>
-            <button onClick={signOutToLogin} style={{ background: 'none', border: 'none', color: '#C9C4BE', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Sign out</button>
-          </div>
-          <div style={{ background: TP_PAPER, minHeight: 'calc(100vh - 52px)', padding: 16 }}><WebsiteTab /></div>
-        </ImpactDataProvider>
-      )
+      // A website editor: straight to the editor, nothing else of the org.
+      if (typeof window !== 'undefined') window.location.replace(`/impact/${slug}/editor`)
+      return null
     }
     if (m.role === 'parent') {
       return (

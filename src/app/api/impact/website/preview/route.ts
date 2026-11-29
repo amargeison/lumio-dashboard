@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { serviceDb } from '@/lib/impact/invite-send'
 import { blockMedia, cleanBlocks } from '@/lib/impact/site-blocks'
-import { renderPage } from '@/lib/impact/site-render'
+import { designMedia, renderPage } from '@/lib/impact/site-render'
 import { PAGE_COLS, orgOf, renderSiteOf, sessionLines, siteAccess, type PageRow } from '@/lib/impact/site-server'
 import { previewUrl } from '@/lib/impact/media-server'
 
@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const page = pages.find(p => p.id === req.nextUrl.searchParams.get('page')) ?? pages.find(p => p.path === '')
   if (!page) return NextResponse.json({ error: 'That page couldn’t be found.' }, { status: 404 })
   const { blocks } = cleanBlocks(page.draft, { blockedHosts: site.blocked_hosts ?? [], portalLinks: site.portal_links, pageIds: pages.map(p => p.id) })
-  const ids = blockMedia(blocks)
+  const ids = [...new Set([...blockMedia(blocks), ...designMedia(site.design ?? {})])]
   const { data: media } = ids.length ? await db.from('impact_media').select('id, width, height, withdrawn_at').eq('hq_id', site.hq_id).in('id', ids) : { data: [] }
   const images = Object.fromEntries((media ?? []).filter(m => !m.withdrawn_at).map(m => [m.id as string, { src: previewUrl(m.id as string), width: m.width as number, height: m.height as number }]))
   const service = serviceDb()
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   })
   return new NextResponse(html, { headers: {
     'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+    'Content-Security-Policy': "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
     'X-Robots-Tag': 'noindex, nofollow',
     'Cache-Control': 'no-store',
   } })

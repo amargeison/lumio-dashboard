@@ -42,7 +42,7 @@ export function releaseName(at = new Date()): string {
 }
 
 /** A file inside a release: only these shapes are allowed. */
-const SAFE_FILE = /^(index\.html|[a-z0-9]+(-[a-z0-9]+)*\/index\.html|assets\/site\.(css|js)|media\/[0-9a-f-]{36}\.webp|sitemap\.xml|robots\.txt)$/
+const SAFE_FILE = /^(index\.html|[a-z0-9]+(-[a-z0-9]+)*\/index\.html|assets\/site\.(css|js)|assets\/fonts\/[a-z]+-[0-9]{3}\.woff2|media\/[0-9a-f-]{36}\.webp|sitemap\.xml|robots\.txt)$/
 
 /** Writes a complete release folder. Returns its name. On any failure the half-written folder is removed. */
 export async function writeRelease(root: string, slug: string, files: Map<string, string | Uint8Array>, at = new Date()): Promise<string> {

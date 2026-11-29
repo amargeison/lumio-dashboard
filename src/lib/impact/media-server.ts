@@ -64,15 +64,24 @@ export function cleanAlt(v: unknown): string | null {
   return t ? t : null
 }
 
-export async function saveImage(service: SupabaseClient, o: { hqId: string; siteId: string | null; by: string; alt: string; consent: boolean; image: Processed }) {
-  if (!o.consent) throw new MediaError('Tick to confirm everyone identifiable in this photo has given photo consent.', 400)
+/**
+ * Stores a processed image. An upload needs the uploader's consent tick. An image brought
+ * in from a live website (`imported`) records where it came from; if it may show people,
+ * its consent is left pending, with a note of who is to confirm it (a logo or graphic with
+ * nobody in it needs no consent).
+ */
+export async function saveImage(service: SupabaseClient, o: { hqId: string; siteId: string | null; by: string; alt: string; consent: boolean; image: Processed; imported?: { from: string; people: boolean; note?: string | null } }) {
+  if (!o.consent && !o.imported) throw new MediaError('Tick to confirm everyone identifiable in this photo has given photo consent.', 400)
+  if (o.imported && !/^https:\/\//.test(o.imported.from)) throw new MediaError('An imported image needs the https address it came from.', 400)
+  const pending = !!o.imported?.people && !o.consent
   const id = randomUUID()
   const path = `${o.hqId}/${id}.webp`
   const up = await service.storage.from(MEDIA_BUCKET).upload(path, o.image.bytes, { contentType: 'image/webp', upsert: false })
   if (up.error) throw new MediaError('The photo couldn’t be stored. Please try again.', 502)
   const { error } = await service.from('impact_media').insert({
     id, hq_id: o.hqId, site_id: o.siteId, path, alt: o.alt, width: o.image.width, height: o.image.height, bytes: o.image.bytes.length,
-    consent_confirmed: true, uploaded_by: o.by,
+    consent_confirmed: !pending, uploaded_by: o.by,
+    ...(o.imported ? { source: 'import', imported_from: o.imported.from.slice(0, 500), consent_pending: pending, consent_note: pending ? (o.imported.note ?? null) : null } : {}),
   })
   if (error) { await service.storage.from(MEDIA_BUCKET).remove([path]); throw new MediaError('The photo couldn’t be saved. Please try again.', 502) }
   return { id, path, width: o.image.width, height: o.image.height, bytes: o.image.bytes.length }

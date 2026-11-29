@@ -11,33 +11,53 @@
 // only on sites allowed portal links. Nothing a user types ever becomes a file path:
 // pages are addressed by checked slugs and images by library ids.
 
-export const BLOCK_TYPES = ['heading', 'text', 'image', 'button', 'cards', 'faq', 'stats', 'form', 'sessions', 'notice', 'social'] as const
+export const BLOCK_TYPES = ['hero', 'heading', 'text', 'image', 'button', 'cards', 'faq', 'stats', 'quote', 'callout', 'logos', 'form', 'sessions', 'notice', 'social'] as const
 export type BlockType = (typeof BLOCK_TYPES)[number]
 
 export interface LinkTarget { kind: 'page'; page: string } // a page on this site, by id
-export type Link = LinkTarget | { kind: 'url'; url: string } | { kind: 'join' } | { kind: 'app' }
+/** anchor: a section on the same page (a block's "anchor" name), as #name. */
+export type Link = LinkTarget | { kind: 'url'; url: string } | { kind: 'join' } | { kind: 'app' } | { kind: 'anchor'; anchor: string }
 
-interface Base { id: string; type: BlockType; hidden?: boolean }
-export interface HeadingBlock extends Base { type: 'heading'; text: string; level: 2 | 3 }
-export interface TextBlock extends Base { type: 'text'; text: string }
+// Layout, the same for every block: which background band it sits on (a change of band
+// starts a new full-width section), the left or right column of a two-column row,
+// centred, and an anchor name that in-page links can point at.
+export const BANDS = ['white', 'cream', 'tint', 'ink', 'panel'] as const
+export type Band = (typeof BANDS)[number]
+interface Base { id: string; type: BlockType; hidden?: boolean; band?: Band; column?: 'left' | 'right'; align?: 'center'; anchor?: string }
+export const BUTTON_STYLES = ['primary', 'secondary', 'dark', 'light', 'ghost'] as const
+export type ButtonStyle = (typeof BUTTON_STYLES)[number]
+export interface ButtonSpec { label: string; link: Link | null; style: ButtonStyle }
+export interface HeroBlock extends Base { type: 'hero'; kicker: string; pill: string; crumb: boolean; title: string; sub: string; buttons: ButtonSpec[]; note: string; media: string | null; alt: string; size: 'large' | 'small'; photoRemoved?: boolean }
+export interface HeadingBlock extends Base { type: 'heading'; text: string; level: 2 | 3; eyebrow?: string; big?: boolean }
+export const TEXT_STYLES = ['plain', 'lead', 'small', 'ticks', 'chips', 'lines'] as const
+export interface TextBlock extends Base { type: 'text'; text: string; style?: (typeof TEXT_STYLES)[number] }
 export interface ImageBlock extends Base { type: 'image'; media: string | null; alt: string; caption: string; photoRemoved?: boolean }
-export interface ButtonBlock extends Base { type: 'button'; label: string; link: Link | null; url?: string }
-export interface CardItem { title: string; text: string; media: string | null; alt: string; link: Link | null; url?: string; photoRemoved?: boolean }
-export interface CardsBlock extends Base { type: 'cards'; items: CardItem[] }
+export interface ButtonBlock extends Base { type: 'button'; label: string; link: Link | null; url?: string; style?: ButtonStyle }
+export const CARD_STYLES = ['plain', 'icon', 'number', 'person', 'quote', 'step', 'doc'] as const
+export const CARD_ICONS = ['award', 'play', 'heart', 'school', 'users', 'hands', 'home', 'map-pin', 'check', 'star', 'book', 'trophy', 'calendar', 'file', 'folder', 'shield', 'smile', 'sun'] as const
+export interface CardItem { title: string; text: string; media: string | null; alt: string; link: Link | null; url?: string; photoRemoved?: boolean; kicker?: string; subtitle?: string; icon?: string; number?: string; unconfirmed?: boolean; note?: string }
+export interface CardsBlock extends Base { type: 'cards'; items: CardItem[]; style?: (typeof CARD_STYLES)[number] }
 export interface FaqBlock extends Base { type: 'faq'; items: { q: string; a: string }[] }
-export interface StatsBlock extends Base { type: 'stats'; items: { value: string; label: string; url: string }[] }
+/** A figure not yet checked: shown "to be confirmed", with a note in the editor (e.g. "Check with Harry"). */
+export interface StatItem { value: string; label: string; url: string; unconfirmed?: boolean; note?: string }
+export const STATS_STYLES = ['tiles', 'band', 'list', 'chips'] as const
+export interface StatsBlock extends Base { type: 'stats'; items: StatItem[]; style?: (typeof STATS_STYLES)[number]; sources?: string }
+export interface QuoteBlock extends Base { type: 'quote'; quotes: string[]; who: string; unconfirmed?: boolean; note?: string }
+export const CALLOUT_STYLES = ['red', 'dark', 'light', 'card'] as const
+export interface CalloutBlock extends Base { type: 'callout'; kicker: string; title: string; text: string; buttons: ButtonSpec[]; small: string; style: (typeof CALLOUT_STYLES)[number] }
+export interface LogosBlock extends Base { type: 'logos'; title: string; items: { media: string | null; alt: string; link: Link | null; photoRemoved?: boolean }[] }
 export interface FormBlock extends Base { type: 'form'; form: 'contact'; intro: string }
 export interface SessionsBlock extends Base { type: 'sessions'; intro: string }
-export interface NoticeBlock extends Base { type: 'notice'; text: string; until: string }
+export interface NoticeBlock extends Base { type: 'notice'; title?: string; text: string; until: string }
 export interface SocialBlock extends Base { type: 'social' }
-export type Block = HeadingBlock | TextBlock | ImageBlock | ButtonBlock | CardsBlock | FaqBlock | StatsBlock | FormBlock | SessionsBlock | NoticeBlock | SocialBlock
+export type Block = HeroBlock | HeadingBlock | TextBlock | ImageBlock | ButtonBlock | CardsBlock | FaqBlock | StatsBlock | QuoteBlock | CalloutBlock | LogosBlock | FormBlock | SessionsBlock | NoticeBlock | SocialBlock
 
 export const BLOCK_LABELS: Record<BlockType, string> = {
-  heading: 'Heading', text: 'Text', image: 'Image', button: 'Button or link', cards: 'Cards', faq: 'Questions and answers',
-  stats: 'Stats', form: 'Contact form', sessions: 'Sessions (from Venues)', notice: 'Notice', social: 'Social links',
+  hero: 'Hero (top of page)', heading: 'Heading', text: 'Text', image: 'Image', button: 'Button or link', cards: 'Cards', faq: 'Questions and answers',
+  stats: 'Stats', quote: 'Quote', callout: 'Call to action', logos: 'Logos', form: 'Contact form', sessions: 'Sessions (from Venues)', notice: 'Notice', social: 'Social links',
 }
 
-export const LIMITS = { blocks: 100, heading: 120, text: 6000, alt: 250, caption: 200, label: 60, cards: 12, cardTitle: 80, cardText: 600, faq: 30, q: 200, a: 2000, stats: 4, statValue: 20, statLabel: 80, notice: 400, intro: 600, url: 500, seoTitle: 60, seoDescription: 160, pageTitle: 60, path: 60 }
+export const LIMITS = { blocks: 100, heading: 120, text: 6000, alt: 250, caption: 200, label: 60, cards: 12, cardTitle: 80, cardText: 1500, faq: 30, q: 200, a: 2000, stats: 8, statValue: 20, statLabel: 160, notice: 600, intro: 600, url: 500, seoTitle: 60, seoDescription: 160, pageTitle: 60, path: 60, kicker: 80, heroTitle: 120, heroSub: 600, buttons: 4, quotes: 4, quote: 600, logos: 24, note: 120, sources: 300 }
 
 export interface BlockContext {
   /** Hosts this site may not link to (and their subdomains). */
@@ -73,9 +93,14 @@ export function checkUrl(raw: string, blockedHosts: string[]): { url: string } |
   return { url: u.toString() }
 }
 
+/** An in-page link in text: [words](#section). */
+export const ANCHOR = /^[a-z0-9]+(-[a-z0-9]+)*$/
+export const anchorOk = (v: unknown) => (typeof v === 'string' && v.length <= 40 && ANCHOR.test(v) ? v : '')
+
 /** Every [words](link) in text: each link checked; unsafe ones are refused, not rewritten. */
 export function textLinkProblem(text: string, blockedHosts: string[]): string | null {
   for (const m of text.matchAll(/\]\(\s*([^)\s]*)\s*\)/g)) {
+    if (m[1].startsWith('#') && anchorOk(m[1].slice(1))) continue
     const r = checkUrl(m[1], blockedHosts)
     if ('error' in r) return r.error
   }
@@ -94,6 +119,11 @@ function cleanLink(raw: unknown, ctx: BlockContext, at: (field: string, message:
     const p = typeof o.page === 'string' && UUID.test(o.page) ? o.page.toLowerCase() : null
     if (!p || !ctx.pageIds.includes(p)) { at(field, 'Choose a page on this site.'); return null }
     return { kind: 'page', page: p }
+  }
+  if (o.kind === 'anchor') {
+    const a = anchorOk(o.anchor)
+    if (!a) { at(field, 'Choose a section on this page.'); return null }
+    return { kind: 'anchor', anchor: a }
   }
   if (o.kind === 'join' || o.kind === 'app') {
     if (!ctx.portalLinks) { at(field, 'This site can’t have Join or Parent app buttons.'); return null }
@@ -131,18 +161,67 @@ export function cleanBlocks(raw: unknown, ctx: BlockContext): { blocks: Block[];
     if (!bid || seen.has(bid)) bid = newBlockId()
     seen.add(bid)
     const at = (field: string, message: string) => problems.push({ blockId: bid, field, message })
-    const base = { id: bid, ...(o.hidden === true ? { hidden: true } : {}) }
+    const anchor = anchorOk(o.anchor)
+    const base = {
+      id: bid, ...(o.hidden === true ? { hidden: true } : {}),
+      ...(BANDS.includes(o.band as Band) ? { band: o.band as Band } : {}),
+      ...(o.column === 'left' || o.column === 'right' ? { column: o.column as 'left' | 'right' } : {}),
+      ...(o.align === 'center' ? { align: 'center' as const } : {}),
+      ...(anchor ? { anchor } : {}),
+    }
     const t = o.type as BlockType
-    if (t === 'heading') {
+    const buttons = (raw: unknown, field: string): ButtonSpec[] => (Array.isArray(raw) ? raw : []).slice(0, LIMITS.buttons).map((x, i) => {
+      const b = (x ?? {}) as Record<string, unknown>
+      const label = line(b.label, LIMITS.label)
+      if (!label) at(`${field}.${i}.label`, 'Write the button’s words.')
+      const link = cleanLink(b.link, ctx, at, `${field}.${i}.link`)
+      if (!link && !problems.some(p => p.blockId === bid && p.field === `${field}.${i}.link`)) at(`${field}.${i}.link`, 'Choose where the button goes.')
+      return { label, link, style: BUTTON_STYLES.includes(b.style as ButtonStyle) ? b.style as ButtonStyle : 'primary' }
+    })
+    const flag = (x: Record<string, unknown>) => (x.unconfirmed === true ? { unconfirmed: true, ...(line(x.note, LIMITS.note) ? { note: line(x.note, LIMITS.note) } : {}) } : {})
+    const textCheck = (text: string, field: string) => { const lp = textLinkProblem(text, ctx.blockedHosts); if (lp) at(field, lp) }
+    if (t === 'hero') {
+      const title = line(o.title, LIMITS.heroTitle)
+      if (!title) at('title', 'Write the main title.')
+      const m = media(o.media)
+      const alt = line(o.alt, LIMITS.alt)
+      if (m && !alt) at('alt', 'Describe the photo for people who can’t see it (alt text).')
+      const sub = str(o.sub, LIMITS.heroSub)
+      textCheck(sub, 'sub')
+      blocks.push({ ...base, type: t, kicker: line(o.kicker, LIMITS.kicker), pill: line(o.pill, 200), crumb: o.crumb === true, title, sub, buttons: buttons(o.buttons, 'buttons'),
+        note: line(o.note, 300), media: m, alt, size: o.size === 'small' ? 'small' : 'large', ...(!m && o.photoRemoved === true ? { photoRemoved: true } : {}) })
+    } else if (t === 'quote') {
+      const quotes = (Array.isArray(o.quotes) ? o.quotes : []).map(q => str(q, LIMITS.quote)).filter(Boolean).slice(0, LIMITS.quotes)
+      if (!quotes.length) at('quotes', 'Write the quote.')
+      blocks.push({ ...base, type: t, quotes, who: line(o.who, 160), ...flag(o) })
+    } else if (t === 'callout') {
+      const title = line(o.title, LIMITS.heading)
+      const text = str(o.text, LIMITS.text)
+      if (!title && !text) at('title', 'Give it a title or some text.')
+      textCheck(text, 'text')
+      blocks.push({ ...base, type: t, kicker: line(o.kicker, LIMITS.kicker), title, text, buttons: buttons(o.buttons, 'buttons'), small: line(o.small, 300), style: CALLOUT_STYLES.includes(o.style as CalloutBlock['style']) ? o.style as CalloutBlock['style'] : 'red' })
+    } else if (t === 'logos') {
+      const items = (Array.isArray(o.items) ? o.items : []).slice(0, LIMITS.logos).map((x, i) => {
+        const c = (x ?? {}) as Record<string, unknown>
+        const m = media(c.media), alt = line(c.alt, LIMITS.alt)
+        if (!m && c.photoRemoved !== true) at(`items.${i}.media`, 'Choose the logo from the library.')
+        if (m && !alt) at(`items.${i}.alt`, 'Name the logo (alt text).')
+        return { media: m, alt, link: cleanLink(c.link, ctx, at, `items.${i}.link`), ...(!m && c.photoRemoved === true ? { photoRemoved: true } : {}) }
+      })
+      if (!items.length) at('items', 'Add at least one logo.')
+      blocks.push({ ...base, type: t, title: line(o.title, LIMITS.heading), items })
+    } else if (t === 'heading') {
       const text = line(o.text, LIMITS.heading)
-      if (!text) at('text', 'Write the heading.')
-      blocks.push({ ...base, type: t, text, level: o.level === 3 ? 3 : 2 })
+      const eyebrow = line(o.eyebrow, LIMITS.kicker)
+      if (!text && !eyebrow) at('text', 'Write the heading.')
+      blocks.push({ ...base, type: t, text, level: o.level === 3 ? 3 : 2, ...(eyebrow ? { eyebrow } : {}), ...(o.big === true ? { big: true } : {}) })
     } else if (t === 'text') {
       const text = str(o.text, LIMITS.text)
       if (!text) at('text', 'Write some text, or remove this block.')
       const lp = textLinkProblem(text, ctx.blockedHosts)
       if (lp) at('text', lp)
-      blocks.push({ ...base, type: t, text })
+      const style = TEXT_STYLES.includes(o.style as NonNullable<TextBlock['style']>) && o.style !== 'plain' ? { style: o.style as NonNullable<TextBlock['style']> } : {}
+      blocks.push({ ...base, type: t, text, ...style })
     } else if (t === 'image') {
       const m = media(o.media)
       const alt = line(o.alt, LIMITS.alt)
@@ -155,7 +234,7 @@ export function cleanBlocks(raw: unknown, ctx: BlockContext): { blocks: Block[];
       if (!label) at('label', 'Write the button’s words.')
       const link = cleanLink(o.link, ctx, at, 'link')
       if (!link && !problems.some(p => p.blockId === bid && p.field === 'link')) at('link', 'Choose where the button goes.')
-      blocks.push(withUrl({ ...base, type: t, label, link }))
+      blocks.push(withUrl({ ...base, type: t, label, link, ...(BUTTON_STYLES.includes(o.style as ButtonStyle) && o.style !== 'primary' ? { style: o.style as ButtonStyle } : {}) }))
     } else if (t === 'cards') {
       const items = (Array.isArray(o.items) ? o.items : []).slice(0, LIMITS.cards).map((x, i) => {
         const c = (x ?? {}) as Record<string, unknown>
@@ -168,10 +247,12 @@ export function cleanBlocks(raw: unknown, ctx: BlockContext): { blocks: Block[];
         const lp = textLinkProblem(text, ctx.blockedHosts)
         if (lp) at(`items.${i}.text`, lp)
         const link = cleanLink(c.link, ctx, at, `items.${i}.link`)
-        return withUrl({ title, text, media: m, alt, link, ...(!m && c.photoRemoved === true ? { photoRemoved: true } : {}) })
+        const opt = (k: string, max: number) => { const v = line(c[k], max); return v ? { [k]: v } : {} }
+        const icon = CARD_ICONS.includes(c.icon as (typeof CARD_ICONS)[number]) ? { icon: c.icon as string } : {}
+        return withUrl({ title, text, media: m, alt, link, ...(!m && c.photoRemoved === true ? { photoRemoved: true } : {}), ...opt('kicker', LIMITS.kicker), ...opt('subtitle', 120), ...opt('number', 8), ...icon, ...flag(c) })
       })
       if (!items.length) at('items', 'Add at least one card.')
-      blocks.push({ ...base, type: t, items })
+      blocks.push({ ...base, type: t, items, ...(CARD_STYLES.includes(o.style as NonNullable<CardsBlock['style']>) && o.style !== 'plain' ? { style: o.style as NonNullable<CardsBlock['style']> } : {}) })
     } else if (t === 'faq') {
       const items = (Array.isArray(o.items) ? o.items : []).slice(0, LIMITS.faq).map((x, i) => {
         const c = (x ?? {}) as Record<string, unknown>
@@ -190,10 +271,11 @@ export function cleanBlocks(raw: unknown, ctx: BlockContext): { blocks: Block[];
         if (!value || !label) at(`items.${i}`, 'Each figure needs a number and a label.')
         let url = line(c.url, LIMITS.url)
         if (url) { const r = checkUrl(url, ctx.blockedHosts); if ('error' in r) at(`items.${i}.url`, r.error); else url = r.url }
-        return { value, label, url }
+        return { value, label, url, ...flag(c) }
       })
       if (!items.length) at('items', 'Add at least one figure.')
-      blocks.push({ ...base, type: t, items })
+      const sources = line(o.sources, LIMITS.sources)
+      blocks.push({ ...base, type: t, items, ...(STATS_STYLES.includes(o.style as NonNullable<StatsBlock['style']>) && o.style !== 'tiles' ? { style: o.style as NonNullable<StatsBlock['style']> } : {}), ...(sources ? { sources } : {}) })
     } else if (t === 'form') {
       blocks.push({ ...base, type: t, form: 'contact', intro: str(o.intro, LIMITS.intro) })
     } else if (t === 'sessions') {
@@ -201,11 +283,13 @@ export function cleanBlocks(raw: unknown, ctx: BlockContext): { blocks: Block[];
     } else if (t === 'notice') {
       const text = str(o.text, LIMITS.notice)
       if (!text) at('text', 'Write the notice.')
+      // No end date: it stays until it's removed.
       const until = isoDate(o.until)
-      if (!until) at('until', 'Choose the last day the notice shows.')
+      if (o.until && !until) at('until', 'That date doesn’t look right.')
       const lp = textLinkProblem(text, ctx.blockedHosts)
       if (lp) at('text', lp)
-      blocks.push({ ...base, type: t, text, until })
+      const title = line(o.title, LIMITS.heading)
+      blocks.push({ ...base, type: t, ...(title ? { title } : {}), text, until })
     } else if (t === 'social') {
       blocks.push({ ...base, type: t })
     }
@@ -219,6 +303,8 @@ export function blockMedia(blocks: Block[]): string[] {
   for (const b of blocks) {
     if (b.type === 'image' && b.media) out.add(b.media)
     if (b.type === 'cards') for (const c of b.items) if (c.media) out.add(c.media)
+    if (b.type === 'hero' && b.media) out.add(b.media)
+    if (b.type === 'logos') for (const c of b.items) if (c.media) out.add(c.media)
   }
   return [...out]
 }
@@ -238,7 +324,22 @@ export function emptyBlock(type: BlockType): Block {
     case 'sessions': return { id: bid, type, intro: '' }
     case 'notice': return { id: bid, type, text: '', until: '' }
     case 'social': return { id: bid, type }
+    case 'hero': return { id: bid, type, kicker: '', pill: '', crumb: false, title: '', sub: '', buttons: [], note: '', media: null, alt: '', size: 'large' }
+    case 'quote': return { id: bid, type, quotes: [''], who: '' }
+    case 'callout': return { id: bid, type, kicker: '', title: '', text: '', buttons: [], small: '', style: 'red' }
+    case 'logos': return { id: bid, type, title: '', items: [] }
   }
+}
+
+/** Figures and quotes marked "to be confirmed", for the editor's checklist and the publish rule. */
+export function unconfirmedItems(blocks: Block[]): { blockId: string; what: string; note: string }[] {
+  const out: { blockId: string; what: string; note: string }[] = []
+  for (const b of blocks) {
+    if (b.type === 'stats') for (const s of b.items) if (s.unconfirmed) out.push({ blockId: b.id, what: `${s.value} ${s.label}`.trim(), note: s.note ?? '' })
+    if (b.type === 'cards') for (const c of b.items) if (c.unconfirmed) out.push({ blockId: b.id, what: c.title || c.text.slice(0, 60), note: c.note ?? '' })
+    if (b.type === 'quote' && b.unconfirmed) out.push({ blockId: b.id, what: `“${(b.quotes[0] ?? '').slice(0, 60)}”`, note: b.note ?? '' })
+  }
+  return out
 }
 
 // ─── Page details ───────────────────────────────────────────────────────────
