@@ -20,6 +20,7 @@ import { Card, Modal, Pill, formField, formLabel, buttonPrimary, buttonSecondary
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 import { WEEKLY_LIMITS, nextDate, longDate, namesPartner, noteShownPartners, type WeeklyContent, type WeeklyData, type WeeklyPhoto } from '@/lib/impact/weekly'
+import { cleanVenueRow } from '@/lib/impact/session-time'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 9px', fontSize: 11 }
@@ -220,7 +221,7 @@ export function ThisWeekend({ today, partners, onChanged }: { today: string; par
       db.from('tp_venue_exceptions').select('venue_id, on_date').eq('hq_id', hq).gte('on_date', today),
     ])
     if (v.error) { setErr('Your venues couldn’t be loaded.'); return }
-    setRows((v.data ?? []) as VenueRow[])
+    setRows(((v.data ?? []) as VenueRow[]).map(cleanVenueRow))
     setOff(new Set((x.data ?? []).map(e => `${e.venue_id}|${e.on_date}`)))
   }, [today])
   useEffect(() => { load() }, [load])

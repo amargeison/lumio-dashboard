@@ -5,7 +5,7 @@ import { BookMarked, BookOpen, Award, Calendar, MessageCircle, Users, PlayCircle
 import { Pill, EmptyState } from './ui'
 import { TP_RED, TP_DARK, TP_PAPER } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
-import ParentWeekend from './ParentWeekend'
+import ParentWeekend, { useFamilyWeekend } from './ParentWeekend'
 import ParentBooklet, { WeekFacts } from './ParentBooklet'
 import { isoToday, longDate } from '@/lib/impact/compliance'
 import { familyWeek } from '@/lib/impact/family-week'
@@ -101,6 +101,13 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
   // Live: the family's own sessions and the org's booklet. The demo keeps its script.
   const live = mode === 'live'
   const thisWeek = familyWeek(PARENT.children.map(c => sessionsByChild?.[c.id ?? ''] ?? []), booklet, isoToday())
+  // Weekend families: their venue's upcoming sessions (status and "no session" dates respected).
+  const fw = useFamilyWeekend(live && !!parent)
+  const weekendVenue = fw?.w.venue && !fw.w.waitlisted ? fw.w.venue.name : null
+  const weekendNext = fw?.upcoming[0] ?? null
+  const schoolNext = thisWeek.next?.session_date ?? null
+  const nextIsWeekend = !!weekendNext && (!schoolNext || weekendNext < schoolNext)
+  const weekendDates = (fw?.upcoming ?? []).slice(0, 4)
 
   return (
     <div style={fullScreen ? {} : { display: 'flex', justifyContent: 'center' }}>
@@ -126,17 +133,24 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
             <>
               {live ? <>
                 <div style={{ background: TP_RED, borderRadius: 14, padding: 16, color: '#fff' }}>
+                  {!thisWeek.sessionThisWeek && !thisWeek.next && weekendNext ? <>
+                    <div style={{ fontSize: 10.5, fontWeight: 800, opacity: 0.85, letterSpacing: 1 }}>{weekendNext === isoToday() ? 'TODAY' : 'NEXT UP'}</div>
+                    <div style={{ fontSize: 22, fontWeight: 900, marginTop: 2 }}>Weekend session</div>
+                    <div style={{ fontSize: 12, marginTop: 6, opacity: 0.95 }}>{weekendVenue} · {longDate(weekendNext)}</div>
+                  </> : <>
                   <div style={{ fontSize: 10.5, fontWeight: 800, opacity: 0.85, letterSpacing: 1 }}>{!thisWeek.sessionThisWeek ? 'NO SESSION THIS WEEK' : thisWeek.week ? `WEEK ${thisWeek.week}` : 'THIS WEEK'}</div>
                   <div style={{ fontSize: 22, fontWeight: 900, marginTop: 2 }}>{!thisWeek.sessionThisWeek && !thisWeek.next ? 'Nothing coming up yet' : `${thisWeek.sessionThisWeek ? '' : 'Next up: '}${thisWeek.booklet?.title || (thisWeek.week ? `Week ${thisWeek.week}` : 'Your programme')}`}</div>
                   <div style={{ fontSize: 12, marginTop: 6, opacity: 0.95 }}>{thisWeek.booklet?.focus || (thisWeek.sessionThisWeek ? 'This week’s activity appears here once it’s in the booklet.' : thisWeek.next ? 'That week’s activity appears here once it’s in the booklet.' : 'Your next session will appear here once it’s booked.')}</div>
+                  </>}
                 </div>
                 {thisWeek.booklet && booklet && (thisWeek.booklet.top_tip || thisWeek.booklet.did_you_know || thisWeek.booklet.home_task) && (
                   <div style={{ background: '#fff', borderRadius: 12, padding: '6px 14px 14px' }}><WeekFacts week={thisWeek.booklet} booklet={booklet} /></div>
                 )}
                 <button onClick={() => setTab('sessions')} style={{ background: '#fff', border: 'none', borderRadius: 12, padding: 14, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', width: '100%' }}>
                   <div style={{ fontSize: 10.5, fontWeight: 800, color: TP_RED, letterSpacing: 0.6 }}>NEXT SESSION</div>
-                  <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginTop: 3 }}>{thisWeek.next ? `${longDate(thisWeek.next.session_date)}${thisWeek.next.venue ? ` · ${thisWeek.next.venue}` : ''}` : 'No sessions coming up yet'}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginTop: 3 }}>{nextIsWeekend ? `${longDate(weekendNext!)} · ${weekendVenue}` : thisWeek.next ? `${longDate(thisWeek.next.session_date)}${thisWeek.next.venue ? ` · ${thisWeek.next.venue}` : ''}` : 'No sessions coming up yet'}</div>
                 </button>
+                {fw?.hereOpen && <ParentWeekend />}
               </> : <>
               <div style={{ background: TP_RED, borderRadius: 14, padding: 16, color: '#fff' }}>
                 <div style={{ fontSize: 10.5, fontWeight: 800, opacity: 0.85, letterSpacing: 1 }}>WEEKS {block.weeks}</div>
@@ -272,7 +286,12 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
               {PARENT.children.map(c => (
                 <div key={c.id ?? c.name} style={{ background: '#fff', borderRadius: 12, padding: 14 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginBottom: 6 }}>{c.name}</div>
-                  {!sessionsByChild?.[c.id ?? '']?.length && <div style={{ fontSize: 12, color: '#6B6560' }}>No sessions yet.</div>}
+                  {!sessionsByChild?.[c.id ?? '']?.length && !weekendDates.length && <div style={{ fontSize: 12, color: '#6B6560' }}>No sessions yet.</div>}
+                  {weekendDates.map(d => (
+                    <div key={`w-${d}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: TP_DARK, borderTop: '1px solid #F0EBE5', padding: '6px 0' }}>
+                      <span>{longDate(d)} · {weekendVenue}</span><Pill tone="grey">{d === isoToday() ? 'TODAY' : 'COMING UP'}</Pill>
+                    </div>
+                  ))}
                   {(sessionsByChild?.[c.id ?? ''] ?? []).map(s => {
                     const mark = parent?.attendance.find(a => a.session_id === s.id && a.child_id === c.id)
                     return (

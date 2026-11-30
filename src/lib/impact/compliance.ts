@@ -74,6 +74,10 @@ export function certText(c: Certificate): string {
 
 export const needsAction = (c: Certificate) => c.state === 'expired' || c.state === 'expiring'
 
+/** Marked valid by hand but with no renewal date on file: the card says "valid · no date", Compliance says "not recorded". */
+export const dbsValidNoDate = (dbs: string, certificates?: Certificate[]) =>
+  dbs === 'valid' && certificates?.find(c => c.name === 'DBS')?.state === 'not recorded'
+
 /** Everything to act on: expired first, then the oldest or soonest date. */
 export function complianceItems(people: CompliancePerson[]): ComplianceItem[] {
   return people

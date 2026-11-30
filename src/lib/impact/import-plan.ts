@@ -24,6 +24,7 @@
 import { cleanRecord, dedupeRecords, foldText, type Rec } from '@/lib/import-engine/records'
 import { IMPACT_IMPORT_SCHEMA, IMPACT_SAVE_ORDER, IMPACT_CATEGORY_LABEL, type ImpactSaveCategory } from './import-schema'
 import { readPackColumns, type PackItem } from './packs'
+import { cleanDayTime, readDay } from './session-time'
 
 export const MAX_IMPORT_ROWS = 5000
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024
@@ -78,7 +79,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 type Col = [col: string, field: string, read: (v: unknown) => unknown]
 const T = (max = 500) => (v: unknown) => str(v, max)
-const SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'donations' | 'responses' | 'cpd'>, { table: string; cols: Col[]; defaults: Rec }> = {
+export const IMPORT_SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'donations' | 'responses' | 'cpd'>, { table: string; cols: Col[]; defaults: Rec }> = {
   schools: { table: 'tp_schools', defaults: { status: 'enquiry' }, cols: [
     ['name', 'name', T(200)], ['borough', 'borough', T()], ['address', 'address', T()], ['postcode', 'postcode', tidyPostcode], ['head_name', 'head_name', T()],
     ['pe_lead_name', 'pe_lead_name', T()], ['safeguarding_lead', 'safeguarding_lead', T()], ['contact_email', 'contact_email', T()],
@@ -88,8 +89,8 @@ const SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'donations' | 'resp
     ['current_week', 'current_week', num], ['status', 'status', T()], ['cost_pence', 'cost', pence], ['notes', 'notes', T(4000)]] },
   venues: { table: 'tp_venues', defaults: { inclusive: false }, cols: [
     ['name', 'name', T(200)], ['address', 'address', T()], ['postcode', 'postcode', tidyPostcode], ['courts', 'courts', T()], ['surface', 'surface', T()],
-    ['access_notes', 'access_notes', T()], ['storage_notes', 'storage_notes', T()], ['session_day', 'session_day', T(40)],
-    ['session_time', 'session_time', T(40)], ['inclusive', 'inclusive', bool], ['notes', 'notes', T(4000)]] },
+    ['access_notes', 'access_notes', T()], ['storage_notes', 'storage_notes', T()], ['session_day', 'session_day', v => (readDay(v) ?? T(40)(v))],
+    ['session_time', 'session_time', v => (cleanDayTime(null, str(v, 40)).time || null)], ['inclusive', 'inclusive', bool], ['notes', 'notes', T(4000)]] },
   coaches: { table: 'tp_staff', defaults: { role: 'coach', dbs_status: 'missing', specialisms: [] }, cols: [
     ['name', 'name', T(200)], ['role', 'role', T()], ['qualification', 'qualification', T()], ['email', 'email', T()], ['phone', 'phone', T()],
     ['availability', 'availability', T()], ['specialisms', 'specialisms', list], ['dbs_status', 'dbs_status', T()], ['dbs_number', 'dbs_number', T(60)],
@@ -132,6 +133,12 @@ export function cleanForPlan(records: Partial<Record<ImpactSaveCategory, Rec[]>>
   for (const c of IMPACT_SAVE_ORDER) {
     const rows = Array.isArray(records[c]) ? records[c]! : []
     const clean = rows.filter(r => r && typeof r === 'object').map(r => cleanRecord(IMPACT_IMPORT_SCHEMA, c, r)).filter((r): r is Rec => !!r)
+    // "Saturday 10:00" in one column: the day goes to the day, the time to the time.
+    if (c === 'venues') for (const r of clean) {
+      const dt = cleanDayTime(r.session_day as string | null, r.session_time as string | null)
+      if (dt.day) r.session_day = dt.day
+      if (dt.time) r.session_time = dt.time
+    }
     out[c] = dedupeRecords(IMPACT_IMPORT_SCHEMA, c, clean)
   }
   return out
@@ -196,8 +203,8 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
   }
 
   // ── Write one record: update the match, or create it ──
-  function put(c: keyof typeof SPEC, r: Rec, match: Row | null, how: string, links: Rec, pick: Row[], notes: string[]): string {
-    const spec = SPEC[c]
+  function put(c: keyof typeof IMPORT_SPEC, r: Rec, match: Row | null, how: string, links: Rec, pick: Row[], notes: string[]): string {
+    const spec = IMPORT_SPEC[c]
     const vals: Rec = {}
     for (const [col, field, read] of spec.cols) { const v = read(r[field]); if (v !== null && v !== undefined) vals[col] = v }
     const flags = flagsOf(r)

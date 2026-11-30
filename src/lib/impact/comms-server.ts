@@ -28,6 +28,7 @@ import { brandFor, type ImpactOrgSettings } from './org'
 import { addDays } from './comms-settings'
 import type { NewsletterFacts } from './ai-prompt'
 import { allowanceBlock, allowanceProblem, emailAllowance, RESERVE } from './email-quota'
+import { formatDayTime } from './session-time'
 
 export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
@@ -154,7 +155,7 @@ export async function newsletterFacts(db: SupabaseClient, hqId: string, org: str
     org, today,
     ran: rows.filter(s => s.session_date < today).map(line).slice(-12),
     coming: rows.filter(s => s.session_date >= today).map(line).slice(0, 12),
-    venues: (venues.data ?? []).map(v => ({ name: v.name as string, when: [v.session_day, v.session_time].filter(Boolean).join(' ') || null, where: [v.address, v.postcode].filter(Boolean).join(', ') || null })),
+    venues: (venues.data ?? []).map(v => ({ name: v.name as string, when: formatDayTime(v.session_day as string | null, v.session_time as string | null) || null, where: [v.address, v.postcode].filter(Boolean).join(', ') || null })),
     booklet: b ? { week, title: String(b.title ?? '').slice(0, 120), focus: String(b.focus ?? '').slice(0, 200), homeTask: String(b.home_task ?? '').slice(0, 300) } : null,
     pack: (items.data ?? []).map(i => String(i.name)).slice(0, 12),
     keyDates: timeline.filter(t => typeof t.when === 'string' && typeof t.label === 'string').map(t => ({ when: String(t.when).slice(0, 40), label: String(t.label).slice(0, 160) })).slice(0, 8),

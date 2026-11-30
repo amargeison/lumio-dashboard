@@ -122,3 +122,13 @@ test('a volunteer’s expired first aid reaches Needs attention', () => {
   assert.deepEqual(d.NEEDS_ATTENTION.map(i => i.text), ['Leah Ferraro · Volunteer · First aid expired 30 Sept 2026'])
   assert.equal(d.HQ_STATS.dbsExpiring, 1)
 })
+
+test('one answer for DBS: marked valid with no renewal date is "valid · no date" on the card and "not recorded" in Compliance', async () => {
+  const C = await import('../../src/lib/impact/compliance.ts')
+  const certs = C.staffCertificates({ dbs_status: 'valid', dbs_expiry: null }, '2026-11-30')
+  assert.equal(certs.find(c => c.name === 'DBS').state, 'not recorded')
+  assert.equal(C.dbsValidNoDate('valid', certs), true)
+  const dated = C.staffCertificates({ dbs_status: 'valid', dbs_expiry: '2028-01-01' }, '2026-11-30')
+  assert.equal(C.dbsValidNoDate('valid', dated), false)
+  assert.equal(C.dbsValidNoDate('missing', certs), false)
+})

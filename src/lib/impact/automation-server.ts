@@ -18,6 +18,7 @@ import { FAMILY_COLS, SENDING_OFF_MESSAGE, automationHold, mailerFor, sendingAll
 import { addDays, ukClock } from './comms-settings'
 import { brandFor } from './org'
 import type { AudienceFamily } from './audiences'
+import { cleanVenueRow } from './session-time'
 
 export async function loadAutomations(db: SupabaseClient, hqId: string): Promise<AutomationRow[]> {
   const { data, error } = await db.from('impact_automations').select('id, kind, enabled, config').eq('hq_id', hqId)
@@ -53,7 +54,7 @@ export async function loadWorld(db: SupabaseClient, hqId: string, orgName: strin
   }
   return {
     today, weekday: clock.weekday, org: orgName,
-    families, children, programmes, schools, sessions, attendance, venues,
+    families, children, programmes, schools, sessions, attendance, venues: venues.map(cleanVenueRow),
     packIssues: packIssues.map(p => ({ id: p.id, child_id: p.child_id, issued_at: p.issued_at, item: items.find(i => i.id === p.item_id)?.name ?? null })),
     noSession: new Set(exceptions.map(e => `${e.venue_id}|${e.on_date}`)),
     whyCome: (Array.isArray(settings?.newsletter?.whyCome) ? settings!.newsletter!.whyCome as unknown[] : []).map(x => String(x)),
