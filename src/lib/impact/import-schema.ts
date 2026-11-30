@@ -31,7 +31,7 @@ export const IMPACT_IMPORT_FIELDS: Record<ImpactImportCategory, string[]> = {
   venues: ['name', 'address', 'postcode', 'courts', 'surface', 'access_notes', 'storage_notes', 'session_day', 'session_time', 'inclusive', 'notes'],
   coaches: ['name', 'role', 'qualification', 'email', 'phone', 'availability', 'specialisms', 'dbs_status', 'dbs_number', 'dbs_expiry', 'safeguarding_date', 'first_aid_expiry', 'notes'],
   volunteers: ['name', 'email', 'phone', 'venue_name', 'inducted', 'induction_date', 'dbs_status', 'first_aid_expiry', 'since', 'notes'],
-  families: ['guardian_name', 'guardian2_name', 'email', 'phone', 'emergency_contact', 'consent_data', 'consent_photo', 'unsubscribed', 'weekend_venue', 'notes'],
+  families: ['guardian_name', 'guardian2_name', 'email', 'phone', 'emergency_contact', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'unsubscribed', 'weekend_venue', 'notes'],
   children: ['name', 'date_of_birth', 'year_group', 'school_name', 'programme_term', 'class_name', 'guardian_name', 'guardian_email', 'guardian_phone', 'photo_consent', 'medical_notes', 'send', 'gender', 'fsm', 'pupil_premium', 'fee_status', 'fee_amount', 'pack_size', 'pack_issued', 'paid_item_date', 'paid_item_amount', 'notes'],
   registers: ['child_name', 'child_date_of_birth', 'session_date', 'present', 'kind', 'school_name', 'venue_name', 'week_number', 'notes'],
   events: ['name', 'event_type', 'event_date', 'target', 'status', 'notes'],
@@ -39,7 +39,7 @@ export const IMPACT_IMPORT_FIELDS: Record<ImpactImportCategory, string[]> = {
   responses: ['respondent_name', 'child_name', 'respondent', 'areas_helped', 'would_recommend', 'satisfaction', 'comment', 'consent_publish', 'notes'],
   cpd: ['school_name', 'staff_name', 'course', 'date', 'provider', 'notes'],
   contacts: ['name', 'email', 'phone', 'tags', 'notes'],
-  community: ['guardian_name', 'email', 'phone', 'child_name', 'date_of_birth', 'venue_name', 'first_visit', 'consent_data', 'consent_photo', 'notes'],
+  community: ['guardian_name', 'email', 'phone', 'child_name', 'date_of_birth', 'venue_name', 'first_visit', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'notes'],
 }
 
 export const IMPACT_IMPORT_CATEGORIES = Object.keys(IMPACT_IMPORT_FIELDS) as ImpactImportCategory[]
@@ -80,6 +80,7 @@ export const IMPACT_CATEGORY_LABEL: Record<ImpactImportCategory, string> = {
 // ── Value readers ────────────────────────────────────────────────────────────
 const BOOL = new Set([
   'venues.inclusive', 'volunteers.inducted', 'families.consent_data', 'families.consent_photo', 'families.unsubscribed',
+  'families.opt_in_email', 'families.opt_in_sms', 'community.opt_in_email', 'community.opt_in_sms',
   'children.photo_consent', 'children.send', 'registers.present', 'community.consent_data', 'community.consent_photo', 'donations.gift_aid', 'responses.would_recommend', 'responses.consent_publish',
 ])
 
@@ -116,6 +117,11 @@ export function readGender(v: unknown): string | null {
 /** Other headings a tab may use for these fields. Letters and digits only, lower case. */
 export const IMPACT_FIELD_SPELLINGS: Record<string, string[]> = {
   'children.gender': ['gender', 'sex', 'mf'],
+  // Marketing opt-in (news by email / text), as the family gave it: used as given.
+  'families.opt_in_email': ['newsletter', 'emailoptin', 'marketingconsent', 'emailconsent', 'subscribed', 'newsbyemail', 'happytoreceiveemails'],
+  'families.opt_in_sms': ['smsoptin', 'textoptin', 'smsconsent', 'textconsent', 'newsbytext'],
+  'community.opt_in_email': ['newsletter', 'emailoptin', 'marketingconsent', 'emailconsent', 'subscribed', 'newsbyemail', 'happytoreceiveemails'],
+  'community.opt_in_sms': ['smsoptin', 'textoptin', 'smsconsent', 'textconsent', 'newsbytext'],
   'children.fsm': ['fsm', 'freeschoolmeals', 'freemeals'],
   'children.pupil_premium': ['pupilpremium', 'pp'],
   'volunteers.first_aid_expiry': ['firstaid', 'firstaidexpiry', 'firstaiddate'],

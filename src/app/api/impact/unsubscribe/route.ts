@@ -12,6 +12,11 @@ export const runtime = 'nodejs'
 // POST does it, which is also what a mail app's one-click unsubscribe sends
 // (RFC 8058). unsubscribed_at is set once and never moved here: only the family can
 // clear it, by opting back in from their own login.
+//
+// Two levels (246): k=m, the link in a newsletter or other marketing email, turns off
+// marketing only (opt_in_email off, marketing_unsubscribed_at recorded); k=all, "Stop
+// these emails" in a service email, stops all non-essential email (unsubscribed_at).
+// A link with no k (in emails sent before 1 Dec 2026) keeps meaning everything.
 
 const page = (title: string, text: string, status: number, form = '') => new Response(
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title></head>`
@@ -22,6 +27,7 @@ const page = (title: string, text: string, status: number, form = '') => new Res
 )
 
 const invalid = () => page('This link isn’t valid', 'Please use the unsubscribe link from your most recent email.', 400)
+const levelOf = (req: NextRequest): 'marketing' | 'all' => (req.nextUrl.searchParams.get('k') === 'm' ? 'marketing' : 'all')
 const familyFor = (req: NextRequest) =>
   familyFromUnsubscribeToken(req.nextUrl.searchParams.get('t') ?? '', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
 
@@ -29,15 +35,22 @@ export async function GET(req: NextRequest) {
   if (!familyFor(req)) return invalid()
   // The token has been verified, so it is safe to put back into the page.
   const token = encodeURIComponent(req.nextUrl.searchParams.get('t') ?? '')
-  return page('Unsubscribe from these emails?', 'You’ll stop getting messages from this programme.', 200,
-    `<form method="post" action="/api/impact/unsubscribe?t=${token}" style="margin-top:16px;"><button type="submit" style="background:#111;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-size:14px;font-weight:700;cursor:pointer;">Unsubscribe</button></form>`)
+  const marketing = levelOf(req) === 'marketing'
+  return page(marketing ? 'Unsubscribe from news?' : 'Stop these emails?',
+    marketing ? 'You’ll stop getting newsletters and news from this programme. You’ll still get emails about the sessions you’ve signed up for.' : 'You’ll stop getting all emails from this programme except sign-in codes and replies to your messages.', 200,
+    `<form method="post" action="/api/impact/unsubscribe?t=${token}&k=${marketing ? 'm' : 'all'}" style="margin-top:16px;"><button type="submit" style="background:#111;color:#fff;border:0;border-radius:9px;padding:11px 18px;font-size:14px;font-weight:700;cursor:pointer;">${marketing ? 'Unsubscribe from news' : 'Stop these emails'}</button></form>`)
 }
 
 export async function POST(req: NextRequest) {
   const familyId = familyFor(req)
   if (!familyId) return invalid()
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } })
-  const { error } = await admin.from('tp_families').update({ unsubscribed_at: new Date().toISOString() }).eq('id', familyId).is('unsubscribed_at', null)
+  const now = new Date().toISOString()
+  const marketing = levelOf(req) === 'marketing'
+  const { error } = marketing
+    ? await admin.from('tp_families').update({ opt_in_email: false, marketing_unsubscribed_at: now }).eq('id', familyId).is('marketing_unsubscribed_at', null)
+        .then(async r => r.error ? r : admin.from('tp_families').update({ opt_in_email: false }).eq('id', familyId))
+    : await admin.from('tp_families').update({ unsubscribed_at: now }).eq('id', familyId).is('unsubscribed_at', null)
   if (error) {
     console.error('[impact/unsubscribe] failed', error.message)
     return page('That didn’t work', 'We couldn’t unsubscribe you just now. Please try the link again.', 500)
@@ -47,6 +60,8 @@ export async function POST(req: NextRequest) {
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
   const { data: last } = await admin.from('impact_campaign_recipients').select('id').eq('family_id', familyId).not('sent_at', 'is', null).gt('sent_at', since).order('sent_at', { ascending: false }).limit(1)
   if (last?.[0]) await admin.from('impact_campaign_recipients').update({ status: 'unsubscribed', unsubscribed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', last[0].id)
-  console.log('[impact/unsubscribe]', JSON.stringify({ family: familyId, campaign: !!last?.[0] }))
-  return page('You’re unsubscribed', 'You won’t get any more messages from this programme.', 200)
+  console.log('[impact/unsubscribe]', JSON.stringify({ family: familyId, level: marketing ? 'marketing' : 'all', campaign: !!last?.[0] }))
+  return marketing
+    ? page('You’re unsubscribed from news', 'You won’t get any more newsletters or news. You’ll still get emails about your sessions, each with a link to stop those too.', 200)
+    : page('You won’t get these emails any more', 'You won’t get any more emails from this programme, apart from sign-in codes and replies to your messages.', 200)
 }

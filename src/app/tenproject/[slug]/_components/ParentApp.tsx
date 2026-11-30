@@ -1,6 +1,8 @@
 'use client'
 
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { createBrowserClient } from '@supabase/ssr'
+import FamilyQr from './QrCode'
 import { BookMarked, BookOpen, Award, Calendar, MessageCircle, Users, PlayCircle, CheckCircle, QrCode, Heart, MapPin, Navigation, Camera } from 'lucide-react'
 import { Pill, EmptyState } from './ui'
 import { TP_RED, TP_DARK, TP_PAPER } from '@/data/tenproject/demo-data'
@@ -67,9 +69,10 @@ function ParentDetailsForm({ parent }: { parent: ParentContext }) {
       </div>
       {tick('Photos and filming are OK', d.consent_photo, 'consent_photo')}
       <div style={{ fontSize: 12, fontWeight: 800, color: TP_DARK, marginTop: 4 }}>How we hear from you</div>
-      {h.unsubscribed_at && <div style={{ fontSize: 11.5, color: '#6B6560' }}>You unsubscribed from all messages on {ukDay(h.unsubscribed_at)} — tick Email and save to opt back in</div>}
-      {tick('Email', d.opt_in_email, 'opt_in_email')}
-      {tick('Text', unsubscribed ? false : d.opt_in_sms, 'opt_in_sms', unsubscribed)}
+      {h.unsubscribed_at && <div style={{ fontSize: 11.5, color: '#6B6560' }}>You stopped all emails except sign-in codes and replies on {ukDay(h.unsubscribed_at)}. Tick News by email and save to hear from us again.</div>}
+      <div style={{ fontSize: 11, color: '#8A847E', marginTop: -4 }}>We’ll always email you about your sessions{h.unsubscribed_at ? ' (unless you’ve stopped emails)' : ''}. These are for news and updates.</div>
+      {tick('News by email', d.opt_in_email, 'opt_in_email')}
+      {tick('News by text', unsubscribed ? false : d.opt_in_sms, 'opt_in_sms', unsubscribed)}
       {tick('In this app', unsubscribed ? false : d.opt_in_app, 'opt_in_app', unsubscribed)}
       <button onClick={save} disabled={busy} style={{ background: TP_RED, color: '#fff', border: 'none', borderRadius: 9, padding: '10px 14px', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>{busy ? 'Saving…' : 'Save'}</button>
       {note && <div role="status" style={{ fontSize: 11.5, color: note === 'Saved.' ? '#187A3C' : TP_RED }}>{note}</div>}
@@ -373,6 +376,13 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
                 ))}
               </div>
               {parent && <ParentDetailsForm parent={parent} />}
+              {parent && <ConsentRecord />}
+              {parent && fw?.w.checkin_code && moduleOn(org?.settings, 'qr_checkin') && (
+                <div style={{ background: '#fff', borderRadius: 12, padding: 14, textAlign: 'center' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: TP_DARK, letterSpacing: 0.6, marginBottom: 6 }}>YOUR FAMILY QR: SHOW IT WHEN YOU ARRIVE</div>
+                  <div style={{ display: 'inline-block' }}><FamilyQr value={fw.w.checkin_code} size={150} label="Your family check-in code" /></div>
+                </div>
+              )}
               {!parent && <div style={{ background: '#fff', borderRadius: 12, padding: 14 }}>
                 <div style={{ fontSize: 12, fontWeight: 800, color: TP_DARK, marginBottom: 8 }}>Consents</div>
                 <div style={{ display: 'grid', gap: 6, fontSize: 12 }}>
@@ -434,6 +444,31 @@ function ParentReply({ onSend }: { onSend: (body: string) => Promise<void> }) {
       <textarea id="parent-reply" value={text} onChange={e => setText(e.target.value)} rows={3} maxLength={4000} placeholder="Ask a question or let us know something…" style={{ width: '100%', boxSizing: 'border-box', border: '1px solid #E7E2DC', borderRadius: 10, padding: '9px 10px', fontSize: 13, fontFamily: 'inherit', color: TP_DARK, resize: 'vertical' }} />
       <button onClick={send} disabled={busy || !text.trim()} style={{ marginTop: 8, width: '100%', background: busy || !text.trim() ? '#D9D3CC' : TP_RED, color: '#fff', border: 'none', borderRadius: 10, padding: '10px 14px', fontSize: 13, fontWeight: 700, cursor: busy ? 'default' : 'pointer' }}>{busy ? 'Sending…' : 'Send'}</button>
       {note && <div role="status" style={{ fontSize: 11.5, marginTop: 6, color: note.ok ? '#187A3C' : TP_RED, fontWeight: 700 }}>{note.text}</div>}
+    </div>
+  )
+}
+
+interface ConsentRow { unsubscribed_at: string | null; marketing_unsubscribed_at: string | null; opt_in_email: boolean; email_opt_in_at: string | null; email_opt_in_source: string | null; data_consent_self_at: string | null; health_consent_at: string | null }
+
+/** The family's own consent record (247): what they agreed to and when, and how they've opted out. */
+function ConsentRecord() {
+  const [c, setC] = useState<ConsentRow | null>(null)
+  useEffect(() => {
+    let stop = false
+    createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!).rpc('impact_parent_consents')
+      .then(({ data }) => { if (!stop) setC(((data ?? []) as ConsentRow[])[0] ?? null) })
+    return () => { stop = true }
+  }, [])
+  if (!c) return null
+  const row = (label: string, value: string) => <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 12, borderTop: '1px solid #F0EBE5', padding: '6px 0' }}><span style={{ color: '#6B6560' }}>{label}</span><span style={{ fontWeight: 700, color: TP_DARK, textAlign: 'right' }}>{value}</span></div>
+  return (
+    <div style={{ background: '#fff', borderRadius: 12, padding: 14 }}>
+      <div style={{ fontSize: 12, fontWeight: 800, color: TP_DARK, marginBottom: 4 }}>Your consent record</div>
+      {row('Data consent (from you)', c.data_consent_self_at ? `Given ${ukDay(c.data_consent_self_at)}` : 'Not given by you yet')}
+      {row('Health information for the coach', c.health_consent_at ? `Given ${ukDay(c.health_consent_at)}` : 'Not given')}
+      {row('News by email', c.opt_in_email ? `Yes${c.email_opt_in_at ? `, since ${ukDay(c.email_opt_in_at)}` : ''}` : c.marketing_unsubscribed_at ? `Unsubscribed ${ukDay(c.marketing_unsubscribed_at)}` : 'No')}
+      {row('Session emails', c.unsubscribed_at ? `Stopped ${ukDay(c.unsubscribed_at)}` : 'Yes')}
+      <div style={{ fontSize: 11, color: '#8A847E', marginTop: 6 }}>Sign-in codes and replies to your messages always come through.</div>
     </div>
   )
 }

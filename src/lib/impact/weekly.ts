@@ -427,7 +427,7 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
 
   // Footer.
   const socials = SOCIAL.map(([k, label]) => [label, httpsUrl(d.social[k])] as const).filter(([, u]) => !!u)
-  const unsub = r.unsubscribeUrl ? `<a href="${esc(r.unsubscribeUrl)}" style="color:#666666;">Unsubscribe</a>` : `<span style="text-decoration:underline;">Unsubscribe</span> (each family gets its own link)`
+  const unsub = r.unsubscribeUrl ? `<a href="${esc(r.unsubscribeUrl)}" style="color:#666666;">Unsubscribe from news</a>` : `<span style="text-decoration:underline;">Unsubscribe from news</span> (each family gets its own link)`
   const year = d.today.slice(0, 4)
   const foot = [
     socials.length ? `<p style="margin:0 0 10px;">${socials.map(([label, u]) => `<a href="${esc(u!)}" target="_blank" style="color:#333333;font-weight:bold;text-decoration:none;">${label}</a>`).join(' &nbsp;·&nbsp; ')}</p>` : '',
@@ -437,7 +437,7 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
     `<p style="margin:0;">${unsub}</p>`,
   ].join('')
   parts.push(`<tr><td style="padding:18px 24px 22px;background:#f2f2f2;font-family:${FONT};font-size:12px;line-height:18px;color:#666666;text-align:center;">${foot}</td></tr>`)
-  text.push([`—`, socials.map(([l, u]) => `${l}: ${u}`).join('\n'), `© ${year} ${d.org}`, d.optInReason, d.address ?? '', `Unsubscribe: ${r.unsubscribeUrl ?? '(each family gets its own link)'}`].filter(Boolean).join('\n'))
+  text.push([`—`, socials.map(([l, u]) => `${l}: ${u}`).join('\n'), `© ${year} ${d.org}`, d.optInReason, d.address ?? '', `Unsubscribe from news: ${r.unsubscribeUrl ?? '(each family gets its own link)'}`].filter(Boolean).join('\n'))
 
   const html = '<!doctype html><html lang="en" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office"><head>'
     + '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="x-apple-disable-message-reformatting">'

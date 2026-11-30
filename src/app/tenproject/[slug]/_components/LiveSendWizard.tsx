@@ -24,6 +24,9 @@ const CHANNELS: { id: Channel; label: string; hint: string; icon: typeof Mail }[
   { id: 'sms', label: 'SMS', hint: 'Only sends once texting is switched on', icon: Smartphone },
 ]
 
+// Service or marketing (246): marketing needs each family's opt-in; service, a reason.
+const REASONS = [['cancellation', 'Cancellation'], ['venue_time_change', 'Venue or time change'], ['safety', 'Safety'], ['other', 'Other']] as const
+
 const blocked = (f: ImpactFamily) => f.unsubscribed ? 'Unsubscribed' : f.consentData !== true ? 'No contact consent' : null
 
 /** defaultFamilyIds: an audience handed over from another tab (e.g. a filtered Community list); only those who can be messaged are picked. */
@@ -37,6 +40,9 @@ export function LiveSendWizard({ onClose, defaultMessage, defaultFamilyIds }: { 
   const [picked, setPicked] = useState<string[]>(() => (defaultFamilyIds ?? []).filter(id => eligible.some(f => f.id === id)))
   const [childId, setChildId] = useState('')
   const [channels, setChannels] = useState<Channel[]>(['email'])
+  const [purpose, setPurpose] = useState<'marketing' | 'service'>('marketing')
+  const [reason, setReason] = useState('')
+  const [reasonNote, setReasonNote] = useState('')
   const [message, setMessage] = useState(defaultMessage ?? '')
   const [drafting, setDrafting] = useState(false)
   const [sending, setSending] = useState(false)
@@ -67,6 +73,7 @@ export function LiveSendWizard({ onClose, defaultMessage, defaultFamilyIds }: { 
           recipients: picked.map(familyId => ({ familyId, ...(childId && familyId === single?.id ? { childId } : {}) })),
           channels,
           body: message,
+          purpose, ...(purpose === 'service' ? { reason, note: reasonNote } : {}),
         }),
       })
       const json = await res.json().catch(() => null) as (SendResponse & { error?: string }) | null
@@ -86,7 +93,8 @@ export function LiveSendWizard({ onClose, defaultMessage, defaultFamilyIds }: { 
     </div>
   )
 
-  const nextDisabled = (step === 1 && picked.length === 0) || (step === 2 && channels.length === 0) || (step === 3 && !message.trim()) || sending
+  const reasonMissing = purpose === 'service' && (!reason || (reason === 'other' && reasonNote.trim().length < 3))
+  const nextDisabled = (step === 1 && picked.length === 0) || (step === 2 && (channels.length === 0 || reasonMissing)) || (step === 3 && !message.trim()) || sending
   const count = (o: Outcome) => done?.results.filter(r => r.outcome === o).length ?? 0
   const inApp = done?.results.filter(r => r.outcome === 'filed' && r.detail.startsWith('In the family app')).length ?? 0
 
@@ -170,6 +178,30 @@ export function LiveSendWizard({ onClose, defaultMessage, defaultFamilyIds }: { 
                   </button>
                 )
               })}
+              <fieldset style={{ border: '1px solid #E7E2DC', borderRadius: 10, padding: '10px 13px', margin: '6px 0 0' }}>
+                <legend style={{ fontSize: 11.5, fontWeight: 900, color: TP_DARK, padding: '0 4px' }}>What kind of message is this?</legend>
+                <label style={{ display: 'flex', gap: 8, fontSize: 12.5, color: TP_DARK, cursor: 'pointer', alignItems: 'flex-start' }}>
+                  <input type="radio" name="purpose" checked={purpose === 'marketing'} onChange={() => setPurpose('marketing')} style={{ marginTop: 3 }} />
+                  <span><b>News or an invitation</b><span style={{ display: 'block', fontSize: 11, color: '#6B6560' }}>Only families who’ve opted in to email or texts get it.</span></span>
+                </label>
+                <label style={{ display: 'flex', gap: 8, fontSize: 12.5, color: TP_DARK, cursor: 'pointer', alignItems: 'flex-start', marginTop: 8 }}>
+                  <input type="radio" name="purpose" checked={purpose === 'service'} onChange={() => setPurpose('service')} style={{ marginTop: 3 }} />
+                  <span><b>Something they need to know about their sessions</b><span style={{ display: 'block', fontSize: 11, color: '#6B6560' }}>Goes to every family who gave data consent (and hasn’t stopped emails). Recorded with the reason and your name.</span></span>
+                </label>
+                {purpose === 'service' && (
+                  <div style={{ display: 'grid', gap: 6, marginTop: 8, paddingLeft: 24 }}>
+                    <label style={{ fontSize: 11, fontWeight: 800, color: '#6B6560' }}>Reason
+                      <select value={reason} onChange={e => setReason(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 4, border: '1px solid #E7E2DC', borderRadius: 9, padding: '8px 10px', fontSize: 12.5, background: '#fff', color: TP_DARK, fontFamily: 'inherit' }}>
+                        <option value="">Choose a reason</option>
+                        {REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </label>
+                    {reason === 'other' && <label style={{ fontSize: 11, fontWeight: 800, color: '#6B6560' }}>Say briefly why
+                      <input value={reasonNote} maxLength={300} onChange={e => setReasonNote(e.target.value)} style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: 4, border: '1px solid #E7E2DC', borderRadius: 9, padding: '8px 10px', fontSize: 12.5, background: '#fff', color: TP_DARK, fontFamily: 'inherit' }} />
+                    </label>}
+                  </div>
+                )}
+              </fieldset>
             </div>
           )}
 

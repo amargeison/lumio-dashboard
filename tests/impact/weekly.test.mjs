@@ -157,7 +157,7 @@ test('email: Harry’s order, sessions once, real text, every image has alt text
   // Email-safe: tables, a 600px frame for Outlook, the preview line hidden at the top.
   assert.ok(html.includes('<!--[if mso]>') && html.includes('max-width:600px') && html.includes('FREE family tennis'))
   // Plain text part carries the same content.
-  for (const s of ['YOUR SESSION THIS WEEKEND', 'THIS WEEKEND’S SESSIONS', 'Book directly: https://clubspark', 'REGISTER NOW: https://www.tenproject.org.uk/book', '“My kids <b>love</b> it & so do I!”', 'WHY COME?', 'COMING SOON\nNorth Oxford Lawn Tennis Club, Oxford', 'Unsubscribe: https://lumiosports.com'])
+  for (const s of ['YOUR SESSION THIS WEEKEND', 'THIS WEEKEND’S SESSIONS', 'Book directly: https://clubspark', 'REGISTER NOW: https://www.tenproject.org.uk/book', '“My kids <b>love</b> it & so do I!”', 'WHY COME?', 'COMING SOON\nNorth Oxford Lawn Tennis Club, Oxford', 'Unsubscribe from news: https://lumiosports.com'])
     assert.ok(text.includes(s), s)
   assert.equal(text.split(REG).length - 1, 1, 'plain text: one register link, not one per venue')
 })

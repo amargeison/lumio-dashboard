@@ -112,6 +112,8 @@ export interface ImpactFamily {
   consentData: boolean | null; consentPhoto: boolean | null; unsubscribed: boolean; resubscribedAt?: string | null; children: ImpactChild[]
   /** An accepted parent login. */
   hasLogin?: boolean
+  /** Consent record (246): "Stop these emails" and the newsletter unsubscribe with their dates, email opt-in, the parent's own data consent. */
+  consent?: { stoppedAt: string | null; newsOffAt: string | null; emailOptIn: boolean; emailOptInAt: string | null; emailOptInSource: string | null; ownConsentAt: string | null }
   /** Emails to this address bounced (migration 238): "needs a new email" until it is changed. */
   emailBounced?: { at: string; reason: string | null } | null
   /** Weekend Community (migration 237). */

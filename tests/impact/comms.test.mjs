@@ -18,7 +18,7 @@ const Q = await import('../../src/lib/impact/comms-settings.ts')
 
 const TODAY = '2026-11-26'
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const fam = (n, x = {}) => ({ id: id(n), guardian_name: `Parent ${String(n).padStart(2, '0')}`, email: `p${n}@example.com`, phone: '07700 900301', consent_data: true, opt_in_email: true, opt_in_sms: true, opt_in_app: true, unsubscribed_at: null, email_bounced_at: null, source: 'school', community_venue_id: null, created_at: '2026-01-10T10:00:00Z', signed_up_at: null, lapsed_at: null, waitlisted_at: null, ...x })
+const fam = (n, x = {}) => ({ id: id(n), guardian_name: `Parent ${String(n).padStart(2, '0')}`, email: `p${n}@example.com`, phone: '07700 900301', consent_data: true, opt_in_email: true, opt_in_sms: true, opt_in_app: true, unsubscribed_at: null, email_bounced_at: null, source: 'school', community_venue_id: null, data_consent_self_at: '2026-01-10T10:00:00Z', created_at: '2026-01-10T10:00:00Z', signed_up_at: null, lapsed_at: null, waitlisted_at: null, ...x })
 const SCHOOL = id(900), VENUE = id(901), OTHER_SCHOOL = id(902)
 
 const families = [
@@ -64,7 +64,7 @@ test('audiences: parsing refuses anything unknown, and school/venue need an id',
 
 test('consent counts: each family once, under the first reason, and the line the wizard shows', () => {
   const r = A.reachability(A.audienceMembers({ kind: 'all' }, data, TODAY), 'email')
-  assert.deepEqual({ ...r, reachableIds: ids(r.reachableIds.map(x => ({ id: x }))) }, { total: 9, reachable: 4, noConsent: 1, unsubscribed: 1, optedOut: 1, noAddress: 1, bounced: 1, reachableIds: [1, 7, 8, 9] })
+  assert.deepEqual({ ...r, reachableIds: ids(r.reachableIds.map(x => ({ id: x }))) }, { total: 9, reachable: 4, noConsent: 1, noOwnConsent: 0, unsubscribed: 1, optedOut: 1, noAddress: 1, bounced: 1, reachableIds: [1, 7, 8, 9] })
   assert.equal(A.reachLine(r), '4 of 9 reachable — 1 has no consent, 1 unsubscribed, 1 opted out of email, 1 no email, 1 needs a new email')
   assert.equal(A.reachLine(A.reachability([fam(1), fam(2, { consent_data: null })], 'email')), '1 of 2 reachable — 1 has no consent')
   assert.equal(A.reachLine(A.reachability([fam(1)], 'email')), '1 of 1 reachable')
@@ -442,7 +442,7 @@ test('newsletter: sections cleaned (https only), problems in plain words, footer
   assert.match(html, /1 Park Lane, Brackenmoor/)
   assert.match(html, /Sent by Brackenmoor Tennis from hello@brackenmoor\.example/)
   assert.match(html, /href="https:\/\/www\.lumiosports\.com\/api\/impact\/unsubscribe\?t=abc"/)
-  assert.match(text, /Unsubscribe: https:\/\/www\.lumiosports\.com/)
+  assert.match(text, /Unsubscribe from news: https:\/\/www\.lumiosports\.com/)
   assert.match(N.renderNewsletter({ subject: 'S', preheader: '', sections: s }, { org: 'O', address: null, sender: null }, null).html, /each family gets its own link/)
 })
 
@@ -457,4 +457,81 @@ test('quiet hours: across midnight, in UK time; brand voice defaults', () => {
   assert.deepEqual(Q.quietHours({ quietStart: '25:00', quietEnd: '07:30' }), { start: '20:00', end: '07:30' })
   assert.deepEqual(Q.brandVoice({ voice: { readingAge: 40, use: 'have a go, well done' } }, 'Team'), { tone: 'warm, friendly and encouraging', signOff: 'Team', use: ['have a go', 'well done'], avoid: [], readingAge: 9 })
   assert.deepEqual(Q.ukClock(new Date('2026-11-23T10:00:00Z')), { date: '2026-11-23', time: '10:00', weekday: 1 })
+})
+
+// ── Service and marketing (246, agreed 30 Nov) ─────────────────────────────
+test('consent levels: service goes on data consent; marketing also needs the opt-in', async () => {
+  const { contactBlock } = await import('../../src/lib/impact/comms-consent.ts')
+  const community = fam(1, { source: 'community', community_venue_id: VENUE, opt_in_email: false, data_consent_self_at: null })
+  assert.equal(contactBlock(community, 'email', 'service'), null, 'a weekend family gets session emails without a news opt-in')
+  assert.equal(contactBlock(community, 'email', 'marketing'), 'Opted out of email')
+  assert.equal(contactBlock(community, 'sms', 'marketing'), null, 'texts follow opt_in_sms')
+  assert.equal(contactBlock({ ...community, opt_in_sms: false }, 'sms', 'marketing'), 'Opted out of sms')
+  assert.equal(contactBlock({ ...community, opt_in_sms: false }, 'sms', 'service'), null)
+})
+
+test('consent levels: "Stop these emails" stops both; the news unsubscribe stops marketing only', async () => {
+  const { contactBlock } = await import('../../src/lib/impact/comms-consent.ts')
+  const stopped = fam(1, { unsubscribed_at: '2026-11-20T10:00:00Z' })
+  assert.equal(contactBlock(stopped, 'email', 'service'), 'Unsubscribed')
+  assert.equal(contactBlock(stopped, 'email', 'marketing'), 'Unsubscribed')
+  const newsOff = fam(2, { opt_in_email: false, marketing_unsubscribed_at: '2026-11-20T10:00:00Z' })
+  assert.equal(contactBlock(newsOff, 'email', 'marketing'), 'Opted out of email')
+  assert.equal(contactBlock(newsOff, 'email', 'service'), null)
+})
+
+test('consent levels: a school family needs data consent the parent gave themselves for service email', async () => {
+  const { contactBlock } = await import('../../src/lib/impact/comms-consent.ts')
+  const schoolRecord = fam(1, { data_consent_self_at: null })   // data consent from the school's records only
+  assert.equal(contactBlock(schoolRecord, 'email', 'service'), 'No data consent from the parent themselves')
+  assert.equal(contactBlock(fam(2), 'email', 'service'), null)
+  // The school programme always needs it, even for a weekend family.
+  assert.equal(contactBlock(fam(3, { source: 'community', community_venue_id: VENUE, data_consent_self_at: null }), 'email', 'service', true), 'No data consent from the parent themselves')
+})
+
+test('consent levels: programme week leaves out school families without their own consent, and counts them', () => {
+  const w = world({ families: [fam(1), fam(3, { data_consent_self_at: null })], programmes: [{ id: PROG, school_id: SCHOOL, current_week: 4, status: 'running' }],
+    bookletWeeks: [{ week: 4, title: 'Rally and return' }] })
+  const sel = M.selectAutomations([auto('programme_week')], w)
+  assert.deepEqual(sel.send.map(c => Number(c.familyId.slice(-12))), [1])
+  assert.deepEqual(sel.skipped.map(c => [Number(c.familyId.slice(-12)), c.reason]), [[3, 'no parent consent']])
+})
+
+test('consent levels: which automations are service and which marketing (as agreed)', () => {
+  assert.deepEqual(M.AUTOMATION_PURPOSE, { welcome: 'service', pack_issued: 'service', session_reminder: 'service', programme_week: 'service', missed_you: 'marketing', booklet_nudge: 'marketing' })
+  // "We missed you" is marketing: a family who hasn't opted in to news doesn't get it.
+  const w = world({ families: [fam(4, { source: 'community', community_venue_id: VENUE, opt_in_email: false, created_at: '2026-01-01T08:00:00Z' })] })
+  const sel = M.selectAutomations([auto('missed_you')], w)
+  assert.equal(sel.send.length, 0)
+  assert.equal(sel.skipped[0]?.reason, 'opted out')
+})
+
+test('consent levels: newsletters say "Unsubscribe from news"; service emails "Stop these emails"', async () => {
+  const N = await import('../../src/lib/impact/newsletter.ts')
+  const d = { subject: 'S', preheader: '', sections: [{ headline: 'H', body: 'B' }] }
+  const foot = { org: 'Org', address: null, sender: 'a@b.c' }
+  assert.match(N.renderNewsletter(d, foot, 'https://x/u?k=m').html, /Unsubscribe from news/)
+  assert.match(N.renderNewsletter(d, foot, 'https://x/u?k=all', 'service').html, /Stop these emails/)
+  const { unsubscribeUrlFor } = await import('../../src/lib/impact/comms-server.ts')
+  assert.match(unsubscribeUrlFor(id(1), 's', 'service'), /&k=all$/)
+  assert.match(unsubscribeUrlFor(id(1), 's', 'marketing'), /&k=m$/)
+})
+
+test('programme week: with no week set, the week comes from the sessions held, else the start date (Lumio Test: week 0)', () => {
+  const p = { id: PROG, school_id: SCHOOL, current_week: 0, status: 'running', start_date: '2026-11-02' }
+  assert.equal(M.programmeWeek(p, { sessions: [], today: '2026-11-26' }), 4, 'four weeks after 2 Nov')
+  assert.equal(M.programmeWeek({ ...p, start_date: null }, { sessions: [{ kind: 'school', programme_id: PROG, session_date: '2026-11-25' }, { kind: 'school', programme_id: PROG, session_date: '2026-11-18' }, { kind: 'school', programme_id: PROG, session_date: '2026-12-02' }], today: '2026-11-26' }), 2, 'two held so far')
+  assert.equal(M.programmeWeek({ ...p, current_week: 6 }, { sessions: [], today: '2026-11-26' }), 6, 'a week HQ set wins')
+  assert.equal(M.programmeWeek({ ...p, start_date: '2027-01-05' }, { sessions: [], today: '2026-11-26' }), 0, 'not started')
+  const w = world({ programmes: [p], bookletWeeks: [{ week: 1, title: 'Ready position' }, { week: 4, title: 'Rally and return' }] })   // one session held in this world: week 1
+  assert.ok(M.selectAutomations([auto('programme_week')], w).send.length > 0, 'so programme week finds the families')
+  assert.deepEqual(M.programmeWeekNotes(world({ programmes: [{ ...p, start_date: null }], sessions: [], bookletWeeks: [] }), {}), ['Brackenmoor Primary: hasn’t started yet (no week set, no sessions held and no start date passed).'])
+})
+
+test('"Who would get it today": waiting says whether they had one today or another goes first', () => {
+  const w = world({ families: [fam(3)], usedToday: new Set() })
+  const sel = M.selectAutomations([auto('session_reminder'), auto('pack_issued')], w)
+  for (const x of sel.waiting) assert.equal(x.because, 'another first', 'nothing has been sent today')
+  const w2 = world({ families: [fam(3)], usedToday: new Set([id(3)]) })
+  for (const x of M.selectAutomations([auto('pack_issued')], w2).waiting) assert.equal(x.because, 'sent today')
 })

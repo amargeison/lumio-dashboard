@@ -86,7 +86,7 @@ export default function FamiliesTab() {
           <Card key={f.id} style={{ padding: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
               <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK }}>{f.guardian}</div>
-              {f.unsubscribed ? <Pill tone="grey"><MailX size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />OPTED OUT</Pill>
+              {f.unsubscribed ? <Pill tone="grey"><MailX size={10} style={{ verticalAlign: '-1px', marginRight: 3 }} />STOPPED ALL EMAILS{f.consent?.stoppedAt ? ` ${ukDay(f.consent.stoppedAt)}` : ''}</Pill>
                 : f.resubscribedAt ? <Pill tone="green">Opted back in {ukDay(f.resubscribedAt)}</Pill> : null}
             </div>
             <div style={{ fontSize: 11, color: '#6B6560', marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -99,6 +99,12 @@ export default function FamiliesTab() {
               <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                 <button onClick={() => setForm({ cat: 'families', id: f.id })} style={small}><Pencil size={11} /> Edit family</button>
                 <button onClick={() => setForm({ cat: 'children', id: null, familyId: f.id })} style={small}><UserPlus size={11} /> Add child</button>
+              </div>
+            )}
+            {f.consent && !f.unsubscribed && (
+              <div style={{ fontSize: 10.5, color: '#6B6560', marginTop: 5, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span>{f.consent.emailOptIn ? `News by email: yes${f.consent.emailOptInAt ? ` since ${ukDay(f.consent.emailOptInAt)}` : ''}${f.consent.emailOptInSource ? ` (${f.consent.emailOptInSource})` : ''}` : f.consent.newsOffAt ? `Unsubscribed from news ${ukDay(f.consent.newsOffAt)}` : 'News by email: not opted in'}</span>
+                {f.consentData === true && !f.consent.ownConsentAt && (f.community?.hasSchoolChild || f.community?.source === 'school') && <span title="School programme and service emails need data consent the parent gave themselves (sign-up, walk-in or the family app)">· Parent’s own consent: not yet</span>}
               </div>
             )}
             {(f.community?.hasSchoolChild || f.community?.weekendToo) && <WeekendToo family={f} canEdit={canEdit} onSaved={() => reload?.()} />}

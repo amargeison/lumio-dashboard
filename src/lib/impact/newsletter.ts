@@ -51,7 +51,11 @@ export interface NewsletterFooter { org: string; address: string | null; sender:
 const paragraphs = (body: string) => body.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)
   .map(p => `<p style="margin:0 0 12px;">${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
 
-export function renderNewsletter(d: NewsletterDraft, footer: NewsletterFooter, unsubscribeUrl: string | null): { html: string; text: string } {
+/** The footer link's words: a newsletter's turns off news only; a service email's stops all non-essential email. */
+export const UNSUB_LABEL = { marketing: 'Unsubscribe from news', service: 'Stop these emails' } as const
+
+export function renderNewsletter(d: NewsletterDraft, footer: NewsletterFooter, unsubscribeUrl: string | null, purpose: 'marketing' | 'service' = 'marketing'): { html: string; text: string } {
+  const label = UNSUB_LABEL[purpose]
   const sections = d.sections.map(s => [
     s.image ? `<img src="${esc(s.image.url)}" alt="${esc(s.image.alt)}" width="520" style="display:block;width:100%;max-width:520px;height:auto;border:0;border-radius:8px;margin:0 0 12px;">` : '',
     s.headline ? `<h2 style="font-size:19px;line-height:1.3;margin:0 0 8px;color:#111;">${esc(s.headline)}</h2>` : '',
@@ -60,12 +64,12 @@ export function renderNewsletter(d: NewsletterDraft, footer: NewsletterFooter, u
   ].join('')).map(inner => `<tr><td style="padding:18px 22px;border-bottom:1px solid #eee;">${inner}</td></tr>`).join('')
 
   const unsub = unsubscribeUrl
-    ? `<a href="${esc(unsubscribeUrl)}" style="color:#6b7280;">Unsubscribe</a>`
-    : `<span style="text-decoration:underline;">Unsubscribe</span> (each family gets its own link)`
+    ? `<a href="${esc(unsubscribeUrl)}" style="color:#6b7280;">${label}</a>`
+    : `<span style="text-decoration:underline;">${label}</span> (each family gets its own link)`
   const foot = [
     `Sent by ${esc(footer.org)}${footer.sender ? ` from ${esc(footer.sender)}` : ''}.`,
     footer.address ? esc(footer.address) : '',
-    `You’re getting this because you’re a family with ${esc(footer.org)}. ${unsub}`,
+    purpose === 'service' ? `You’re getting this because your family signed up with ${esc(footer.org)}. ${unsub}` : `You’re getting this because you’re a family with ${esc(footer.org)}. ${unsub}`,
   ].filter(Boolean).map(t => `<p style="margin:0 0 6px;">${t}</p>`).join('')
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(d.subject)}</title></head>`
@@ -79,7 +83,7 @@ export function renderNewsletter(d: NewsletterDraft, footer: NewsletterFooter, u
 
   const text = [
     ...d.sections.map(s => [s.headline, s.body, s.button ? `${s.button.label}: ${s.button.url}` : ''].filter(Boolean).join('\n\n')),
-    `—\nSent by ${footer.org}${footer.sender ? ` from ${footer.sender}` : ''}.${footer.address ? `\n${footer.address}` : ''}\nUnsubscribe: ${unsubscribeUrl ?? '(each family gets its own link)'}`,
+    `—\nSent by ${footer.org}${footer.sender ? ` from ${footer.sender}` : ''}.${footer.address ? `\n${footer.address}` : ''}\n${label}: ${unsubscribeUrl ?? '(each family gets its own link)'}`,
   ].join('\n\n')
   return { html, text }
 }

@@ -29,6 +29,7 @@ import { addDays } from './comms-settings'
 import type { NewsletterFacts } from './ai-prompt'
 import { allowanceBlock, allowanceProblem, emailAllowance, RESERVE } from './email-quota'
 import { formatDayTime } from './session-time'
+import type { Purpose } from './comms-consent'
 
 export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
@@ -87,7 +88,7 @@ export async function sendPreflight(service: SupabaseClient, org: OrgRow, audien
   return problem ? { error: problem } : { count }
 }
 
-export const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, email_bounced_at, source, community_venue_id, created_at, signed_up_at, lapsed_at, waitlisted_at'
+export const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, marketing_unsubscribed_at, data_consent_self_at, email_bounced_at, source, community_venue_id, created_at, signed_up_at, lapsed_at, waitlisted_at'
 
 async function all<T>(q: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, label: string): Promise<T[]> {
   const out: T[] = []
@@ -162,15 +163,19 @@ export async function newsletterFacts(db: SupabaseClient, hqId: string, org: str
   }
 }
 
+/** A family's own link: k=m turns off marketing only; k=all (a service email's "Stop these emails") all non-essential email. */
+export const unsubscribeUrlFor = (familyId: string, secret: string, purpose: Purpose) =>
+  `${SITE}/api/impact/unsubscribe?t=${encodeURIComponent(unsubscribeToken(familyId, secret))}&k=${purpose === 'service' ? 'all' : 'm'}`
+
 export interface OrgRow { hq_id: string; slug: string; settings: ImpactOrgSettings | null }
 
 export interface Mailer {
   from: string
   replyTo: string | null
-  /** One email per family: its own unsubscribe link. */
-  build: (f: AudienceFamily, d: NewsletterDraft) => OutEmail
+  /** One email per family: its own unsubscribe link (marketing: news only; service: "Stop these emails"). */
+  build: (f: AudienceFamily, d: NewsletterDraft, purpose?: Purpose) => OutEmail
   /** One email per family from any renderer, with the family's own unsubscribe link. */
-  buildWith: (f: AudienceFamily, subject: string, render: (unsubscribeUrl: string) => { html: string; text: string }) => OutEmail
+  buildWith: (f: AudienceFamily, subject: string, render: (unsubscribeUrl: string) => { html: string; text: string }, purpose?: Purpose) => OutEmail
   send: (batch: OutEmail[]) => Promise<{ ids: (string | null)[] } | { error: string }>
 }
 
@@ -187,12 +192,12 @@ export async function mailerFor(org: OrgRow): Promise<Mailer | { error: string }
   const from = `${brand.org.replace(/["<>\\]/g, '')} <${address}>`
   const replyTo = impactReplyTo(org.slug)
   const footer = { org: brand.org, address: footerAddress(org.settings ?? {}), sender: address }
-  const buildWith: Mailer['buildWith'] = (f, subject, render) => {
-    const unsubscribe = `${SITE}/api/impact/unsubscribe?t=${encodeURIComponent(unsubscribeToken(f.id, secret))}`
+  const buildWith: Mailer['buildWith'] = (f, subject, render, purpose = 'marketing') => {
+    const unsubscribe = unsubscribeUrlFor(f.id, secret, purpose)
     const { html, text } = render(unsubscribe)
     return { to: (f.email ?? '').trim(), subject, html, text, headers: { 'List-Unsubscribe': `<${unsubscribe}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }
   }
-  const build = (f: AudienceFamily, d: NewsletterDraft): OutEmail => buildWith(f, d.subject, u => renderNewsletter(d, footer, u))
+  const build = (f: AudienceFamily, d: NewsletterDraft, purpose: Purpose = 'marketing'): OutEmail => buildWith(f, d.subject, u => renderNewsletter(d, footer, u, purpose), purpose)
   const resend = key && !dry ? new (await import('resend')).Resend(key) : null
   const send: Mailer['send'] = async batch => {
     if (!resend) return { ids: batch.map(() => `dry_${crypto.randomUUID()}`) }

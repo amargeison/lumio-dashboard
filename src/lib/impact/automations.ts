@@ -36,6 +36,17 @@ export const AUTOMATION_KINDS = ['welcome', 'pack_issued', 'session_reminder', '
 export type AutomationKind = typeof AUTOMATION_KINDS[number]
 /** Order of preference when a family is due more than one on the same day. */
 export const PRIORITY: AutomationKind[] = [...AUTOMATION_KINDS]
+
+/**
+ * Service or marketing (agreed 30 Nov). Service goes on data consent (a school family's
+ * own, 246); marketing also needs email opt-in. The day-7 "How's it going?" stays a
+ * check-in with no promotion. School programme emails always need the parent's own consent.
+ */
+export const AUTOMATION_PURPOSE: Record<AutomationKind, 'service' | 'marketing'> = {
+  welcome: 'service', pack_issued: 'service', session_reminder: 'service', programme_week: 'service',
+  missed_you: 'marketing', booklet_nudge: 'marketing',
+}
+export const NEEDS_OWN_CONSENT: ReadonlySet<AutomationKind> = new Set(['programme_week'])
 /** Pairs that can't both be on: switching one on asks to switch the other off. */
 export const EXCLUSIVE: Partial<Record<AutomationKind, AutomationKind>> = { programme_week: 'booklet_nudge', booklet_nudge: 'programme_week' }
 
@@ -115,7 +126,7 @@ export interface AutomationWorld {
   org: string
   families: (AudienceFamily & { created_at?: string | null })[]
   children: { id: string; family_id: string | null; programme_id: string | null; school_id: string | null }[]
-  programmes: { id: string; school_id: string | null; current_week: number | null; status?: string | null }[]
+  programmes: { id: string; school_id: string | null; current_week: number | null; status?: string | null; start_date?: string | null }[]
   /** School names, for {school} in programme_week. */
   schools?: { id: string; name: string }[]
   sessions: { id: string; kind: 'school' | 'weekend'; programme_id: string | null; venue_id: string | null; session_date: string }[]
@@ -135,7 +146,8 @@ export interface AutomationWorld {
 }
 
 export interface Candidate { automationId: string; kind: AutomationKind; familyId: string; guardian: string; step: string; subject: string; body: string; button?: { label: string; url: string } | null }
-export interface Selection { send: Candidate[]; skipped: (Candidate & { reason: string })[]; waiting: Candidate[] }
+/** waiting: 'sent today' = they've already had an automated email today; 'another first' = another automation goes to them first today (one a day). */
+export interface Selection { send: Candidate[]; skipped: (Candidate & { reason: string })[]; waiting: (Candidate & { because: 'sent today' | 'another first' })[] }
 
 const firstName = (g: string) => g.trim().split(/\s+/)[0] || 'there'
 const https = (v: string | null | undefined) => { const s = (v ?? '').trim(); try { return new URL(s).protocol === 'https:' ? s : null } catch { return null } }
@@ -248,7 +260,8 @@ function due(a: AutomationRow, w: AutomationWorld, all: AutomationRow[]): Due[] 
     const seen = new Set<string>()
     for (const c of w.children) {
       if (!c.programme_id || !running.has(c.programme_id) || !c.family_id || seen.has(c.family_id) || !active(famById.get(c.family_id))) continue
-      const week = w.programmes.find(p => p.id === c.programme_id)?.current_week ?? null
+      const prog = w.programmes.find(p => p.id === c.programme_id)
+      const week = prog ? programmeWeek(prog, w) || null : null
       const b = week != null ? w.bookletWeeks.find(x => x.week === week) : undefined
       if (!b || !(b.home_task ?? '').trim()) continue
       seen.add(c.family_id)
@@ -260,7 +273,7 @@ function due(a: AutomationRow, w: AutomationWorld, all: AutomationRow[]): Due[] 
     // and the week, so moving current_week on sends the next one, and back sends nothing new.
     const schools = a.config.schools ?? []
     for (const p of w.programmes) {
-      const week = p.current_week ?? 0
+      const week = programmeWeek(p, w)
       if (p.status !== 'running' || week < 1 || week > 10 || (schools.length && !schools.includes(p.school_id ?? ''))) continue
       const b = w.bookletWeeks.find(x => x.week === week)
       if (!b) continue
@@ -274,6 +287,39 @@ function due(a: AutomationRow, w: AutomationWorld, all: AutomationRow[]): Due[] 
     }
   }
   return out
+}
+
+/**
+ * Why programme week reaches nobody, per programme, in plain words (the preview shows it):
+ * not running, no current week, that week not in the booklet, no children linked, or a
+ * school the automation is limited away from.
+ */
+/**
+ * The programme's week: the one HQ set, else worked out — the school sessions held so far
+ * (up to today), else the weeks since its start date — kept within 1 to 10. 0 = not started.
+ */
+export function programmeWeek(p: AutomationWorld['programmes'][number], w: Pick<AutomationWorld, 'sessions' | 'today'>): number {
+  if ((p.current_week ?? 0) >= 1) return Math.min(10, p.current_week!)
+  const held = w.sessions.filter(s => s.kind === 'school' && s.programme_id === p.id && s.session_date <= w.today).length
+  if (held) return Math.min(10, held)
+  if (p.start_date && p.start_date <= w.today) return Math.min(10, Math.floor(daysBetween(p.start_date, w.today) / 7) + 1)
+  return 0
+}
+
+export function programmeWeekNotes(w: AutomationWorld, config: AutomationConfig | undefined): string[] {
+  const schools = config?.schools ?? []
+  const name = (p: AutomationWorld['programmes'][number]) => w.schools?.find(s => s.id === p.school_id)?.name ?? 'A programme'
+  const notes: string[] = []
+  if (!w.programmes.length) return ['There are no school programmes yet.']
+  for (const p of w.programmes) {
+    const week = programmeWeek(p, w)
+    if (p.status !== 'running') { notes.push(`${name(p)}: not running (it’s ${p.status ?? 'not set'}).`); continue }
+    if (schools.length && !schools.includes(p.school_id ?? '')) { notes.push(`${name(p)}: this automation is limited to other schools.`); continue }
+    if (week < 1) { notes.push(`${name(p)}: hasn’t started yet (no week set, no sessions held and no start date passed).`); continue }
+    if (!w.bookletWeeks.some(x => x.week === week)) { notes.push(`${name(p)}: week ${week} isn’t written in the booklet yet.`); continue }
+    if (!w.children.some(c => c.programme_id === p.id && c.family_id)) notes.push(`${name(p)}: no children with a family are linked to this programme.`)
+  }
+  return notes
 }
 
 export function selectAutomations(automations: AutomationRow[], w: AutomationWorld): Selection {
@@ -290,9 +336,9 @@ export function selectAutomations(automations: AutomationRow[], w: AutomationWor
       const vars = { first_name: firstName(f.guardian_name), org: w.org, ...d.vars }
       const subject = (fill(t.subject, vars) || `A message from ${w.org}`).slice(0, 150)
       const c: Candidate = { automationId: a.id, kind: a.kind, familyId: f.id, guardian: f.guardian_name, step: d.step, subject, body: fill(t.body, vars), button: d.button ?? null }
-      const why = skipReason(f, 'email')
+      const why = skipReason(f, 'email', AUTOMATION_PURPOSE[a.kind], NEEDS_OWN_CONSENT.has(a.kind))
       if (why) { sel.skipped.push({ ...c, reason: why }); continue }
-      if (used.has(f.id)) { sel.waiting.push(c); continue }
+      if (used.has(f.id)) { sel.waiting.push({ ...c, because: w.usedToday.has(f.id) ? 'sent today' : 'another first' }); continue }
       used.add(f.id)
       sel.send.push(c)
     }

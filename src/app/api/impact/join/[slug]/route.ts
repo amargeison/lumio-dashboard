@@ -120,7 +120,9 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
   const now = new Date().toISOString()
   const { data: fam, error: famErr } = await db.from('tp_families').insert({
     hq_id: hqId, guardian_name: j.guardian, email: j.email, phone: j.phone, consent_data: true, consent_photo: j.consentPhoto, consent_at: now,
-    opt_in_email: j.optInEmail, opt_in_sms: j.optInSms, opt_in_app: true, source: 'community', community_venue_id: venue.id, signed_up_at: now,
+    // Opt-ins exactly as ticked (both start unticked); when and where email opt-in was given is kept with it.
+    opt_in_email: j.optInEmail, opt_in_sms: j.optInSms, opt_in_app: true,
+    ...(j.optInEmail ? { email_opt_in_at: now, email_opt_in_source: `Ticked on the sign-up form (${slug})` } : {}), source: 'community', community_venue_id: venue.id, signed_up_at: now,
     waitlisted_at: waitlisted ? now : null,
   }).select('id, checkin_code').single()
   if (famErr || !fam) { log('family not saved', { slug, error: famErr?.message }); return NextResponse.json({ error: 'Something went wrong saving your details. Please try again.' }, { status: 500 }) }
