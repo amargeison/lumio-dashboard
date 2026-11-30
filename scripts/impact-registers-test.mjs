@@ -159,6 +159,21 @@ try {
   const home = (await C.db.rpc('impact_coach_home', { p_hq: HQ.id })).data
   ok('the coach’s own sessions now include the weekend one (Coach view)', (home?.sessions ?? []).some(x => x.id === sid && x.kind === 'weekend'))
 
+  // ── Item 11/12: an office user ('hq') ──
+  console.log('\nOffice users (People and access)')
+  const O = await user('office')
+  await admin.from('impact_members').insert({ user_id: O.id, hq_id: HQ.id, role: 'hq', invited_email: O.email, accepted_at: new Date().toISOString() })
+  const { resolvePortal } = await import('../src/lib/impact/portal-access.ts')
+  const acc = await resolvePortal(O.db, slug)
+  ok('an office user opens the org as its HQ (no role picker: admin false)', acc.kind === 'hq' && acc.admin === false && acc.org.hqId === HQ.id, JSON.stringify({ kind: acc.kind }))
+  const os = await R.saveRecord(O.db, HQ.id, 'schools', null, { ...R.formValues('schools', null), name: 'Office Added School' })
+  ok('…and can add records, logged as themselves', os.ok && (await admin.from('impact_settings_log').select('actor_id').eq('hq_id', HQ.id).eq('section', 'schools').order('at', { ascending: false }).limit(1)).data?.[0]?.actor_id === O.id)
+  ok('…and take registers', !(await O.db.rpc('impact_weekend_register', { p_venue: venue.id, p_date: today })).error)
+  ok('…but not another org’s', (await resolvePortal(O.db, `${tag}-b`)).kind === 'private')
+  await admin.from('impact_members').update({ revoked_at: new Date().toISOString() }).eq('user_id', O.id).eq('hq_id', HQ.id)
+  ok('revoked, they’re out', (await resolvePortal(O.db, slug)).kind === 'private')
+  ok('the org owner still lands straight in as HQ', (await resolvePortal(HQ.db, slug)).kind === 'hq')
+
   // ── 7 days ──
   console.log('\nChanging a register later')
   const past = T.recentSessionDates(OTHER_DAY, today, 7)[0]

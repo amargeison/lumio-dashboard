@@ -15,6 +15,9 @@ import { RecordFormModal } from './RecordForms'
 import { Pencil } from 'lucide-react'
 
 const STATUS_ORDER = ['enquiry', 'fundraising', 'confirmed', 'running', 'complete', 'renewal']
+/** The Overview's groups (the same as its tiles count). */
+export const SCHOOL_GROUPS = { active: 'running', pipeline: 'enquiry,fundraising,confirmed', complete: 'complete,renewal' } as const
+const GROUP_LABEL: Record<string, string> = { 'enquiry,fundraising,confirmed': 'In the pipeline', 'complete,renewal': 'Complete / renewal' }
 const STATUS_TONE: Record<string, 'red' | 'green' | 'amber' | 'grey' | 'dark'> = {
   running: 'green', fundraising: 'red', confirmed: 'dark', enquiry: 'grey', complete: 'amber',
 }
@@ -204,6 +207,7 @@ export default function SchoolsTab({ initialId, initialStatus }: { initialId?: s
       {formModal}
       {SCHOOLS.length > 0 && (
         <div role="group" aria-label="Filter by status" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {status.includes(',') && <button aria-pressed style={{ border: `1px solid ${TP_DARK}`, background: TP_DARK, color: '#fff', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800 }}>{GROUP_LABEL[status] ?? status} ({SCHOOLS.filter(x => status.split(',').includes(x.status)).length})</button>}
           {['all', ...STATUS_ORDER.filter(st => SCHOOLS.some(x => x.status === st))].map(st => (
             <button key={st} onClick={() => setStatus(st)} aria-pressed={status === st} style={{ border: `1px solid ${status === st ? TP_DARK : '#E7E2DC'}`, background: status === st ? TP_DARK : '#fff', color: status === st ? '#fff' : TP_DARK, borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer', textTransform: 'capitalize' }}>
               {st === 'all' ? `All (${SCHOOLS.length})` : `${st} (${SCHOOLS.filter(x => x.status === st).length})`}
@@ -214,7 +218,7 @@ export default function SchoolsTab({ initialId, initialStatus }: { initialId?: s
 
       {SCHOOLS.length === 0 && <Card><EmptyState icon={School} title="No schools yet" sub="Add a partner school to track its profile, contacts, programme, cohorts, kit, fundraising and next actions in one place." /></Card>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
-        {SCHOOLS.filter(s => status === 'all' || s.status === status).map(s => {
+        {SCHOOLS.filter(s => status === 'all' || status.split(',').includes(s.status)).map(s => {
           const d = SCHOOL_DETAILS[s.id]
           return (
             <Card key={s.id} style={{ padding: 16, cursor: 'pointer' }}>

@@ -43,12 +43,16 @@ export interface ImpactOrgSettings {
   messaging?: MessagingSettings
   /** Phone number for families and schools to call. */
   phone?: string
-  /** Registered charity number; shown in the newsletter footer. Blank = "awaiting registration". */
+  /** Registered charity number, optional; shown in the newsletter footer when set. */
   charityNumber?: string
+  /** Registered company number, optional (a company, CIC or a charity that's also a company); footer when set. */
+  companyNumber?: string
   /** The org's safeguarding lead. */
   safeguarding?: { name?: string; contact?: string }
   /** The org's own term dates (see term.ts). */
   termDates?: { name: string; start: string; end: string }[]
+  /** Getting started: hidden by HQ (reopened from Settings → Help), and when a newsletter test was sent. */
+  onboarding?: { dismissed?: boolean; newsletterTestAt?: string }
   /** Settings → AI: features switched off (feature → true). Missing = on. */
   ai?: { off?: Partial<Record<string, boolean>> }
 }
@@ -133,7 +137,8 @@ export function impactModules(brand: ImpactBrand): ImpactModule[] {
     { id: 'venues', label: 'Venues', desc: 'Weekend community venues' },
     { id: 'families', label: 'Families', desc: 'Households and children — consents, medical flags, fees and opt-outs' },
     { id: 'coaches', label: 'Coaches', desc: 'Coaching team, compliance — and the Coach view' },
-    { id: 'tenors', label: brand.volunteers, desc: `Volunteer ${brand.volunteers.toLowerCase()} — and the ${brand.volunteer} view` },
+    // "Volunteer TENORs" reads fine; "Volunteer volunteers" doesn't.
+    { id: 'tenors', label: brand.volunteers, desc: /^volunteers?$/i.test(brand.volunteers.trim()) ? `${brand.volunteers} — and the ${brand.volunteer} view` : `Volunteer ${brand.volunteers.toLowerCase()} — and the ${brand.volunteer} view` },
     { id: 'comms', label: 'Communications', desc: 'Inbox, newsletters, automations, audiences' },
     { id: 'social', label: 'Social', desc: 'Scheduling, publishing and analytics' },
     { id: 'website', label: 'Website', desc: 'Edit and publish your website, page by page. Off unless Lumio has set up a site for you' },

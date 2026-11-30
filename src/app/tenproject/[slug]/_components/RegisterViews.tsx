@@ -534,6 +534,13 @@ export function TenorView({ section }: { section?: TenorSection }) {
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {/* Live: the weekend register itself (the same one coaches use; works with QR check-in off). */}
+      {readOnly && (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 900, color: TP_DARK }}>Take a weekend register</div>
+          <LiveWeekendSessions />
+        </div>
+      )}
       {/* Session / Resources tabs (hidden when the sidebar drives sections) + send message */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {!controlled && ([

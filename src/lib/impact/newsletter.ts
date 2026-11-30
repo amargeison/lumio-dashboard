@@ -91,10 +91,11 @@ export function renderNewsletter(d: NewsletterDraft, footer: NewsletterFooter, u
 /** The org's postal address for the footer, from Settings → Organisation. The town is
  *  added only when the address doesn't already include it ("…, Morden, London SM4 4SU"
  *  plus town "Morden, London" printed it twice). */
-export const footerAddress = (s: { legal?: string; address?: string; town?: string; charityNumber?: string }) => {
+export const footerAddress = (s: { legal?: string; address?: string; town?: string; charityNumber?: string; companyNumber?: string }) => {
   const address = (s.address ?? '').trim(), town = (s.town ?? '').trim()
   const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
   const where = [address, town && !norm(address).includes(norm(town)) ? town : ''].filter(Boolean).join(', ')
   const charity = (s.charityNumber ?? '').trim() ? `Registered charity no. ${(s.charityNumber ?? '').trim()}` : ''
-  return [where, charity].filter(Boolean).join(' · ') || null
+  const company = (s.companyNumber ?? '').trim() ? `Company no. ${(s.companyNumber ?? '').trim()}` : ''
+  return [where, charity, company].filter(Boolean).join(' · ') || null
 }

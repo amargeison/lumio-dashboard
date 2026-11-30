@@ -77,7 +77,7 @@ export function fieldsFor(cat: EditCategory): FieldSpec[] {
       { key: 'dbs_status', label: 'DBS', kind: 'select', options: [{ value: 'missing', label: 'Not recorded' }, ...opts(IMPACT_ENUMS['coaches.dbs_status'].filter(v => v !== 'missing'))] },
       { key: 'dbs_number', label: 'DBS certificate number', kind: 'text' },
       { key: 'dbs_expiry', label: 'DBS renewal date', kind: 'date' },
-      { key: 'safeguarding_date', label: 'Safeguarding course renewal date', kind: 'date' },
+      { key: 'safeguarding_date', label: 'Safeguarding course date', kind: 'date', help: 'Renewed every 3 years: flagged as it comes up.' },
       { key: 'first_aid_expiry', label: 'First aid renewal date', kind: 'date' },
       { key: 'notes', label: 'Notes', kind: 'textarea', wide: true },
     ]

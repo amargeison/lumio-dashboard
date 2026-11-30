@@ -36,16 +36,24 @@ export function dbsCertificate(status: string, expiry: string | null | undefined
   return { name: 'DBS', date: expiry ?? null, state }
 }
 const firstAid = (expiry: string | null | undefined, today: string): Certificate => ({ name: 'First aid', date: expiry ?? null, state: expiryState(expiry, today) })
-const safeguarding = (completed: string | null | undefined): Certificate => ({ name: 'Safeguarding', date: completed ?? null, state: completed ? 'ok' : 'not recorded' })
+/** Safeguarding training lasts this long from the course date (renewed every 3 years). */
+export const SAFEGUARDING_YEARS = 3
+const plusYears = (iso: string, n: number) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); const t = new Date(Date.UTC(y + n, m - 1, d)); return t.toISOString().slice(0, 10) }
+/** The certificate's date is when it runs out (course date + 3 years), so it's flagged expiring and expired like the others. */
+const safeguarding = (completed: string | null | undefined, today: string): Certificate => {
+  if (!completed) return { name: 'Safeguarding', date: null, state: 'not recorded' }
+  const until = plusYears(completed, SAFEGUARDING_YEARS)
+  return { name: 'Safeguarding', date: until, state: expiryState(until, today) }
+}
 
 export const staffCertificates = (s: { dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; safeguarding_date?: string | null }, today: string): Certificate[] =>
-  [dbsCertificate(s.dbs_status, s.dbs_expiry, today), firstAid(s.first_aid_expiry, today), safeguarding(s.safeguarding_date)]
+  [dbsCertificate(s.dbs_status, s.dbs_expiry, today), firstAid(s.first_aid_expiry, today), safeguarding(s.safeguarding_date, today)]
 
 // A volunteer's induction is their safeguarding training.
 export const volunteerCertificates = (v: { dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; induction_date?: string | null }, today: string): Certificate[] => [
   ...(v.dbs_status === 'n/a' && !v.dbs_expiry ? [] : [dbsCertificate(v.dbs_status, v.dbs_expiry, today)]),
   firstAid(v.first_aid_expiry, today),
-  safeguarding(v.induction_date),
+  safeguarding(v.induction_date, today),
 ]
 
 export const roleLabel = (r: string) => r === 'lead' ? 'Lead' as const : r === 'assistant' ? 'Assistant' as const : r === 'apprentice' ? 'Apprentice' as const : 'Coach' as const

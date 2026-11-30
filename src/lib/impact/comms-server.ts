@@ -30,6 +30,7 @@ import type { NewsletterFacts } from './ai-prompt'
 import { allowanceBlock, allowanceProblem, emailAllowance, RESERVE } from './email-quota'
 import { formatDayTime } from './session-time'
 import type { Purpose } from './comms-consent'
+import { isTestAddress } from './comms-consent'
 
 export const SITE = 'https://www.lumiosports.com'
 export const commsDry = () => process.env.IMPACT_COMMS_DRY === 'on'
@@ -201,10 +202,15 @@ export async function mailerFor(org: OrgRow): Promise<Mailer | { error: string }
   const resend = key && !dry ? new (await import('resend')).Resend(key) : null
   const send: Mailer['send'] = async batch => {
     if (!resend) return { ids: batch.map(() => `dry_${crypto.randomUUID()}`) }
-    const { data, error } = await resend.batch.send(batch.map(m => ({ from, to: m.to, subject: m.subject, html: m.html, text: m.text, headers: m.headers, ...(replyTo ? { replyTo } : {}) })))
+    // Test addresses (example.com, .test…) are never sent to: they get a placeholder id.
+    const real = batch.map((m, i) => ({ m, i })).filter(x => !isTestAddress(x.m.to))
+    const out: (string | null)[] = batch.map(m => (isTestAddress(m.to) ? `test_${crypto.randomUUID()}` : null))
+    if (!real.length) return { ids: out }
+    const { data, error } = await resend.batch.send(real.map(({ m }) => ({ from, to: m.to, subject: m.subject, html: m.html, text: m.text, headers: m.headers, ...(replyTo ? { replyTo } : {}) })))
     if (error) return { error: error.message }
     const ids = ((data as { data?: { id?: string }[] } | null)?.data ?? []).map(x => x?.id ?? null)
-    return { ids: batch.map((_, i) => ids[i] ?? null) }
+    real.forEach(({ i }, n) => { out[i] = ids[n] ?? null })
+    return { ids: out }
   }
   return { from, replyTo, build, buildWith, send }
 }

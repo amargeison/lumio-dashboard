@@ -6,6 +6,14 @@
 // explicit true passes.
 
 export type CommsChannel = 'email' | 'sms' | 'app'
+
+/**
+ * A reserved test address (RFC 2606/6761: example.com/.org/.net, .test, .invalid,
+ * .example, .localhost). Never emailed: test fixtures can't use up the sending allowance
+ * or bounce against the org's domain reputation.
+ */
+export const isTestAddress = (email: string | null | undefined) =>
+  /@(?:[^@\s]+\.)?(?:example\.(?:com|org|net)|[^@\s]+\.(?:test|invalid|example|localhost))$/i.test((email ?? '').trim())
 /**
  * Service: what a family needs to know about the sessions they signed up for (the welcome,
  * reminders, the school programme, a cancellation). Goes on data consent; for a school

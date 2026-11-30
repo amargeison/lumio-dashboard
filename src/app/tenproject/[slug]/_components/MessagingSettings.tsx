@@ -114,7 +114,8 @@ export function MessagingSettings({ onSaved }: { onSaved?: () => void }) {
       <div style={{ fontSize: 11, color: '#8A847E', margin: '4px 0 12px' }}>Automations and scheduled newsletters wait until quiet hours end (UK time). A message you send yourself goes straight away.</div>
 
       <label style={{ display: 'flex', gap: 9, alignItems: 'flex-start', fontSize: 12.5, color: TP_DARK, margin: '4px 0 12px' }}>
-        <input type="checkbox" checked={sms} onChange={e => setSms(e.target.checked)} style={{ marginTop: 2 }} />
+        {/* Not available on the server yet: unticked and not changeable, so it can't look switched on. */}
+        <input type="checkbox" checked={sms && status?.sms.available !== false} disabled={status?.sms.available === false} onChange={e => setSms(e.target.checked)} style={{ marginTop: 2 }} />
         <span><strong>Texts (SMS)</strong><br /><span style={{ fontSize: 11, color: '#8A847E' }}>{!status ? '' : !status.sms.available ? status.sms.detail : sms ? 'On: texts go to families who said yes to texts.' : 'Off: your organisation sends no texts, whatever is chosen when sending.'}</span></span>
       </label>
 

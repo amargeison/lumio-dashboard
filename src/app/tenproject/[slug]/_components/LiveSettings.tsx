@@ -66,7 +66,8 @@ const ORG_FIELDS: Field[] = [
   plain('address', 'Registered address', 'Street, postcode'),
   plain('town', 'Town', 'Optional'),
   plain('volunteer', 'What you call volunteers', 'e.g. Volunteer, Court Captain'),
-  plain('charityNumber', 'Charity number', 'Leave blank until registered'),
+  plain('charityNumber', 'Charity number (optional)', 'If you’re a registered charity'),
+  plain('companyNumber', 'Company number (optional)', 'If you’re a registered company or CIC'),
   plain('privacyUrl', 'Privacy policy link', 'https://yourorg.org.uk/privacy', 'url'),
   { key: 'sgName', label: 'Safeguarding lead', placeholder: 'Name', get: s => s.safeguarding?.name ?? '', set: (s, v) => ({ ...s, safeguarding: { ...(s.safeguarding ?? {}), name: v } }) },
   { key: 'sgContact', label: 'Safeguarding lead contact', placeholder: 'Phone or email', get: s => s.safeguarding?.contact ?? '', set: (s, v) => ({ ...s, safeguarding: { ...(s.safeguarding ?? {}), contact: v } }) },
@@ -121,7 +122,8 @@ function OrganisationSection() {
             <span style={formLabel}>{f.label}</span>
             <input type={f.type ?? 'text'} value={f.get(draft)} placeholder={f.placeholder} readOnly={!editable} maxLength={300}
               onChange={e => { setState('idle'); setDraft(d => f.set(d, e.target.value)) }} style={{ ...formField, background: editable ? '#fff' : '#F7F5F2' }} />
-            {f.key === 'charityNumber' && <span style={{ fontSize: 10.5, color: '#8A847E' }}>{draft.charityNumber?.trim() ? `Shown in your newsletter footer as “Registered charity no. ${draft.charityNumber.trim()}”.` : 'Status: awaiting registration. Once you add it, it appears in your newsletter footer.'}</span>}
+            {f.key === 'charityNumber' && <span style={{ fontSize: 10.5, color: '#8A847E' }}>{draft.charityNumber?.trim() ? `Shown in your newsletter footer as “Registered charity no. ${draft.charityNumber.trim()}”.` : 'Leave blank if you’re not a registered charity.'}</span>}
+            {f.key === 'companyNumber' && <span style={{ fontSize: 10.5, color: '#8A847E' }}>{draft.companyNumber?.trim() ? `Shown in your newsletter footer as “Company no. ${draft.companyNumber.trim()}”.` : 'Leave blank if you’re not a registered company.'}</span>}
             {f.key === 'privacyUrl' && <span style={{ fontSize: 10.5, color: '#8A847E' }}>{privacyUrlOf(draft) ? 'Your sign-up page is open and links to it.' : 'Your sign-up page stays closed until this is set.'}</span>}
           </label>
         ))}
@@ -617,7 +619,7 @@ const SECTION_LABEL: Record<string, string> = { organisation: 'Organisation', pe
 
 const KEY_LABEL: Record<string, string> = {
   org: 'name', legal: 'legal name', tagline: 'tagline', domain: 'website', email: 'contact email', phone: 'phone', address: 'address', town: 'town',
-  volunteer: 'volunteer name', volunteers: 'volunteer name', charityNumber: 'charity number', privacyUrl: 'privacy policy link', safeguarding: 'safeguarding lead',
+  volunteer: 'volunteer name', volunteers: 'volunteer name', charityNumber: 'charity number', companyNumber: 'company number', privacyUrl: 'privacy policy link', safeguarding: 'safeguarding lead',
   logo: 'logo', logoDark: 'logo', logoPath: 'logo', modules: 'modules', messaging: 'messaging', termDates: 'term dates', ai: 'AI switches',
 }
 const keysLine = (keys: string[]) => `Changed ${[...new Set(keys.map(k => KEY_LABEL[k] ?? k))].join(', ')}`
@@ -688,6 +690,9 @@ function HelpSection() {
       <Note>Email Lumio support and we’ll get back to you, usually the same working day. Say which page you were on and what you expected to happen; please don’t include children’s details.</Note>
       <a href={`mailto:support@lumiosports.com?subject=${subject}`} style={{ ...buttonPrimary, marginTop: 12, textDecoration: 'none' }}><LifeBuoy size={13} /> Email Lumio support</a>
       {org && <div style={{ fontSize: 11, color: '#8A847E', marginTop: 10 }}>Your portal: /impact/{org.slug}</div>}
+      {org?.canEdit && org.settings.onboarding?.dismissed && (
+        <button onClick={() => org.save({ ...org.settings, onboarding: { ...(org.settings.onboarding ?? {}), dismissed: false } })} style={{ ...buttonSecondary, marginTop: 12 }}>Show the getting-started checklist on the Overview</button>
+      )}
     </Card>
   )
 }

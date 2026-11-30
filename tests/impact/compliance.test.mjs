@@ -132,3 +132,14 @@ test('one answer for DBS: marked valid with no renewal date is "valid · no date
   assert.equal(C.dbsValidNoDate('valid', dated), false)
   assert.equal(C.dbsValidNoDate('missing', certs), false)
 })
+
+test('safeguarding runs out 3 years after the course, and is flagged in Compliance and Needs attention', async () => {
+  const C = await import('../../src/lib/impact/compliance.ts')
+  const sg = d => C.staffCertificates({ dbs_status: 'valid', dbs_expiry: '2028-01-01', first_aid_expiry: '2028-01-01', safeguarding_date: d }, '2026-11-30').find(c => c.name === 'Safeguarding')
+  assert.deepEqual(sg('2025-06-01'), { name: 'Safeguarding', date: '2028-06-01', state: 'ok' })
+  assert.equal(sg('2024-01-10').state, 'expiring', 'runs out 10 Jan 2027: within 60 days')
+  assert.equal(sg('2023-09-01').state, 'expired')
+  assert.equal(sg(null).state, 'not recorded')
+  const items = C.complianceItems([{ id: 's1', name: 'Sam Porter', role: 'Coach', kind: 'coach', certificates: [sg('2023-09-01')] }])
+  assert.match(items[0].text, /Sam Porter · Coach · Safeguarding expired 1 Sept 2026/)
+})

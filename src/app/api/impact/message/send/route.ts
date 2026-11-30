@@ -8,6 +8,7 @@ import { impactReplyTo } from '@/lib/impact/inbound'
 import { smsOn, type ImpactOrgSettings } from '@/lib/impact/org'
 import { UNSUB_LABEL } from '@/lib/impact/newsletter'
 import type { Purpose } from '@/lib/impact/comms-consent'
+import { isTestAddress } from '@/lib/impact/comms-consent'
 
 export const runtime = 'nodejs'
 
@@ -227,6 +228,7 @@ export async function POST(req: NextRequest) {
         if (!to) { push(t, 'email', 'failed', 'No email address on file'); continue }
         if (!looksLikeEmail(to)) { push(t, 'email', 'failed', 'The address on file is not an email address'); continue }
         if (f.email_bounced_at) { push(t, 'email', 'failed', 'Emails to this address bounced — it needs a new email'); continue }
+        if (isTestAddress(to)) { push(t, 'email', 'failed', 'A test address (like example.com): not sent'); continue }
         // Counted per email: one message to every family is hundreds of emails.
         if (!rateLimit(`impact-message-email:${hqId}`, 600, 60 * 60_000).ok) { push(t, 'email', 'failed', 'Hourly email limit reached, send this one again later'); continue }
         const unsubscribe = `${SITE}/api/impact/unsubscribe?t=${encodeURIComponent(unsubscribeToken(f.id, unsubscribeSecret))}&k=${purpose === 'service' ? 'all' : 'm'}`

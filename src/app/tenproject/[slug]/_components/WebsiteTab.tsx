@@ -656,7 +656,7 @@ function Photos({ siteId, hqId, images, canWithdraw, onChanged, onPick }: { site
       {!images.filter(i => !i.withdrawn_at).length && <div style={hint}>No photos yet.</div>}
       <div style={{ borderTop: '1px solid #F0EBE5', marginTop: 12, paddingTop: 10, display: 'grid', gap: 8 }}>
         <div style={{ fontSize: 11, fontWeight: 900, color: '#8A847E' }}>ADD A PHOTO</div>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} />
+        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 13, color: TP_DARK }} />
         <label><span style={formLabel}>Alt text: what the photo shows (required)</span><input value={alt} maxLength={250} onChange={e => setAlt(e.target.value)} style={formField} /></label>
         <label style={{ fontSize: 12, display: 'flex', gap: 6, alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> Everyone identifiable in this photo has given photo consent</label>
         <div style={hint}>Photos are resized (at most 2,000 px wide), saved as WebP and stripped of all hidden data such as location. Up to 10 MB.</div>

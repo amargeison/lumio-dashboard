@@ -81,7 +81,7 @@ export function PhotoPicker({ onPick, onClose }: { onPick: (id: string) => void;
       <div style={{ display: 'grid', gap: 12 }}>
         <Card style={{ padding: 12, background: '#F7F5F2' }}>
           <div style={{ fontSize: 12.5, fontWeight: 900, color: TP_DARK, marginBottom: 6 }}><ImagePlus size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add a photo</div>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 12 }} />
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 12.5, color: TP_DARK }} />
           <label style={{ display: 'block', marginTop: 8 }}><span style={formLabel}>Describe the photo (alt text, required)</span>
             <input value={alt} maxLength={250} onChange={e => setAlt(e.target.value)} placeholder="e.g. Parents and children playing a rally game on court" style={formField} /></label>
           <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8, fontSize: 12, color: TP_DARK, cursor: 'pointer' }}>

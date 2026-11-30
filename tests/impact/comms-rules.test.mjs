@@ -45,3 +45,8 @@ test('app status: off, unset or any other value keeps the can’t open yet wordi
   assert.equal(appFiledDetail(true), waiting)
   for (const v of ['off', 'true', '1', 'ON', '']) { process.env.FAMILY_APP_LIVE = v; assert.equal(appFiledDetail(true), waiting); assert.equal(appFiledDetail(false), waiting) }
 })
+test('test addresses are never emailed (example.com, .test, .invalid…), real ones are', async () => {
+  const { isTestAddress } = await import('../../src/lib/impact/comms-consent.ts')
+  for (const a of ['p1@example.com', 'x@EXAMPLE.org', 'a@sub.example.net', 'z@lumio.test', 'q@thing.invalid', 'w@host.example', 'e@box.localhost']) assert.equal(isTestAddress(a), true, a)
+  for (const a of ['harry@tenproject.org.uk', 'someone@gmail.com', 'me@example-school.co.uk', 'a@examples.com', '', null]) assert.equal(isTestAddress(a), false, String(a))
+})

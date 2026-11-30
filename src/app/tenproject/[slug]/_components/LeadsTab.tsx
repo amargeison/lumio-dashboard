@@ -168,7 +168,7 @@ export default function LeadsTab() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
-        <Stat label="New this week" value={leads.filter(l => weekOf(ukDate(l.created_at)) === weekOf(today)).length} sub="Across both pipelines" />
+        <Stat label="New this week" value={leads.filter(l => weekOf(ukDate(l.created_at)) === weekOf(today)).length} sub="Across all pipelines" />
         <button onClick={() => due.length && setDueOnly(v => !v)} disabled={!due.length} style={{ all: 'unset', cursor: due.length ? 'pointer' : 'default', display: 'grid' }} aria-pressed={dueOnly}>
           <Stat label="Follow-ups due" value={due.length} accent={due.length > 0} sub={due.length ? 'Today or overdue · tap to show them' : 'All caught up'} />
         </button>
@@ -235,7 +235,7 @@ export default function LeadsTab() {
       )}
 
       {openId && <LeadPanel lead={open} pipeline={pipe} lists={lists.map(l => l[0])} schools={schools} canEdit={canEdit} notice={notice}
-        onMove={requestMove} onClose={() => { setOpenId(null); setNotice('') }} onChanged={load} />}
+        onMove={requestMove} onClose={() => { setOpenId(null); setNotice('') }} onChanged={async p => { if (p) setPipe(p); await load() }} />}
       {modal === 'import' && <ImportLeads pipeline={pipe} onClose={() => setModal(null)} onDone={load} />}
       {modal === 'ads' && <AdsLeads onClose={() => setModal(null)} onTest={load} />}
       {closing && <ClosingDialog closing={closing} schools={schools} onClose={() => setClosing(null)} onDone={async done => {
@@ -323,7 +323,7 @@ function ClosingDialog({ closing, schools, onClose, onDone }: { closing: Closing
 // ── One lead ─────────────────────────────────────────────────────────────────
 function LeadPanel({ lead, pipeline, lists, schools, canEdit, notice, onMove, onClose, onChanged }: {
   lead: Lead | null; pipeline: Pipeline; lists: string[]; schools: SchoolRef[]; canEdit: boolean; notice: string
-  onMove: (lead: Lead, to: string) => Promise<void>; onClose: () => void; onChanged: () => Promise<void>
+  onMove: (lead: Lead, to: string) => Promise<void>; onClose: () => void; onChanged: (pipeline?: Pipeline) => Promise<void>
 }) {
   const [d, setD] = useState<Partial<Lead>>(() => lead ? { ...lead } : { pipeline, stage: 'Enquired', source: 'Other' })
   const [amount, setAmount] = useState(lead?.amount_pence ? String(lead.amount_pence / 100) : '')
@@ -389,7 +389,8 @@ function LeadPanel({ lead, pipeline, lists, schools, canEdit, notice, onMove, on
       const { data: made, error } = await sb().from('impact_leads').insert({ ...f, hq_id: await hqId(), stage: d.stage || 'Enquired', notes: note.trim() ? `[${today}] ${note.trim()}` : null }).select('id, stage').single()
       if (error || !made) throw new Error('It could not be saved.')
       await logEvent(made, { kind: 'created', to_stage: made.stage, points: 0 })
-      await onChanged(); onClose()
+      // Show the new lead where it lives: its own pipeline.
+      await onChanged((f as { pipeline?: Pipeline }).pipeline ?? d.pipeline as Pipeline); onClose()
     }, 'It could not be saved.')
   }
   const addNote = () => {
