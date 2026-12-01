@@ -27,6 +27,7 @@ import { orgTerms, termDatesProblem } from '@/lib/impact/term'
 import { logAppChange } from '@/lib/impact/settings-log'
 import { EXPORT_DAYS } from '@/lib/impact/exports'
 import { safeguardingYears } from '@/lib/impact/compliance'
+import type { HelpLinks } from '@/lib/impact/help-links'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -690,8 +691,25 @@ function HistorySection() {
 function HelpSection() {
   const { brand, org } = useImpact()
   const subject = encodeURIComponent(`Lumio Impact help: ${brand.org}`)
+  const [help, setHelp] = useState<HelpLinks | null>(null)
+  useEffect(() => {
+    if (!org) return
+    let stop = false
+    impactFetch('/api/impact/help-links').then(r => r.ok ? r.json() : null).then(j => { if (!stop && j) setHelp(j as HelpLinks) }).catch(() => {})
+    return () => { stop = true }
+  }, [org])
+  const linkStyle: React.CSSProperties = { ...buttonSecondary, textDecoration: 'none' }
   return (
     <Card>
+      {help && (help.gettingStarted || help.faq) && (
+        <div style={{ marginBottom: 16 }}>
+          <SectionTitle sub="New to the portal? Start here.">Guides</SectionTitle>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            {help.gettingStarted && <a href={help.gettingStarted} target="_blank" rel="noopener noreferrer" style={linkStyle}>Getting started guide</a>}
+            {help.faq && <a href={help.faq} target="_blank" rel="noopener noreferrer" style={linkStyle}>FAQ</a>}
+          </div>
+        </div>
+      )}
       <SectionTitle sub="Stuck, or something looks wrong?"><LifeBuoy size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Help</SectionTitle>
       <Note>Email Lumio support and we’ll get back to you, usually the same working day. Say which page you were on and what you expected to happen; please don’t include children’s details.</Note>
       <a href={`mailto:support@lumiosports.com?subject=${subject}`} style={{ ...buttonPrimary, marginTop: 12, textDecoration: 'none' }}><LifeBuoy size={13} /> Email Lumio support</a>

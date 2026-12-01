@@ -2,6 +2,8 @@
 // hash is all the database ever holds.
 
 import { createHash, randomBytes } from 'node:crypto'
+import { brandHeaderHtml, type EmailBrand } from './email-brand'
+import { helpLinksHtml, type HelpLinks } from './help-links'
 
 /** 'hq': an office user (full HQ rights); 'website': the Website editor only. */
 export type InviteRole = 'coach' | 'parent' | 'hq' | 'website'
@@ -24,18 +26,25 @@ export const invitesLeft = (sentThisHour: number) => Math.max(0, INVITE_HOURLY_L
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-export function inviteEmail(o: { org: string; role: InviteRole; link: string }) {
+/**
+ * "Your <org> login". With the org's logo (or name) at the top when `brand` is given. Office
+ * users and website editors also get the getting started guide and FAQ links (never
+ * parents or coaches).
+ */
+export function inviteEmail(o: { org: string; role: InviteRole; link: string; brand?: EmailBrand | null; help?: HelpLinks | null }) {
   const org = escapeHtml(o.org)
   const what = o.role === 'parent' ? 'your family’s sessions, progress and messages'
-    : o.role === 'hq' ? 'the organisation’s portal, with full HQ access'
-    : o.role === 'website' ? 'and edit the organisation’s website'
     : 'your sessions and registers'
   return {
     subject: `Your ${o.org} login`,
     html:
       `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#111;">`
-      + `<p>${org} has set up a login for you, so you can see ${what}.</p>`
+      + brandHeaderHtml(o.brand)
+      + (o.role === 'hq' || o.role === 'website'
+        ? `<p>Welcome to the ${org} portal. Your login is ready, ${o.role === 'hq' ? 'with full HQ access' : 'with access to edit the website'}.</p>`
+        : `<p>${org} has set up a login for you, so you can see ${what}.</p>`)
       + `<p><a href="${escapeHtml(o.link)}" style="display:inline-block;background:#111;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;">Open your login</a></p>`
+      + ((o.role === 'hq' || o.role === 'website') && o.help ? helpLinksHtml(o.help) : '')
       + `<p style="color:#6b7280;font-size:12px;">This link works once, for this email address, and lasts 7 days. We’ll email you a 6-digit code to sign in. If you weren’t expecting this, you can ignore it.</p>`
       + `</div>`,
   }

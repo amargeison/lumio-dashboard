@@ -7,6 +7,7 @@ import { parseJoin, looksLikeABot, venueFull, consentVersionFor } from '@/lib/im
 import { welcomeEmail, alreadyEmail } from '@/lib/impact/community-email'
 import { brandFor, moduleOn, privacyUrlOf, type ImpactOrgSettings } from '@/lib/impact/org'
 import { isTestAddress } from '@/lib/impact/comms-consent'
+import { emailBrandFor } from '@/lib/impact/email-brand-server'
 
 export const runtime = 'nodejs'
 
@@ -112,7 +113,7 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
       const inv = await createInvite(db, { hqId, userId: hqId, slug, name: brand.org }, { role: 'parent', familyId, email: j.email })
       if (inv.ok) { link = inv.link; isInvite = true }
     }
-    const sent = await sendMail(j.email, alreadyEmail({ org: brand.org, link, isInvite }))
+    const sent = await sendMail(j.email, alreadyEmail({ org: brand.org, link, isInvite, brand: await emailBrandFor(db, hqId, settings, brand.org) }))
     log('already a family', { slug, sent, isInvite })
     return NextResponse.json({ ok: true })
   }
@@ -142,7 +143,7 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
   // Settings → Modules → QR check-in. Off: the welcome email carries no family QR.
   const qrOn = moduleOn(settings, 'qr_checkin')
   const qr = qrOn ? await QRCode.toBuffer(fam.checkin_code as string, { type: 'png', width: 360, margin: 2, errorCorrectionLevel: 'M' }) : null
-  const mail = welcomeEmail({ org: brand.org, guardian: j.guardian, children: j.children.map(c => c.name), venue, waitlisted, appLink, qrCid: qr ? 'family-qr' : null })
+  const mail = welcomeEmail({ org: brand.org, guardian: j.guardian, children: j.children.map(c => c.name), venue, waitlisted, appLink, qrCid: qr ? 'family-qr' : null, brand: await emailBrandFor(db, hqId, settings, brand.org) })
   const sent = await sendMail(j.email, mail, qr ? [{ filename: 'family-qr.png', content: qr, contentId: 'family-qr' }] : undefined)
   log('joined', { slug, children: j.children.length, waitlisted, emailed: sent, invite: !!appLink, qr: !!qr, health: j.consentHealth })
   return NextResponse.json({ ok: true })

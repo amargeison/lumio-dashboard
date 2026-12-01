@@ -6,6 +6,8 @@
 // be edited away: the org's postal address, who sent it, and the family's own
 // unsubscribe link (or, in the preview and the test, a placeholder that goes nowhere).
 
+import { brandHeaderHtml, type EmailBrand } from './email-brand'
+
 export interface NewsletterSection {
   headline: string
   body: string
@@ -13,7 +15,7 @@ export interface NewsletterSection {
   button?: { label: string; url: string } | null
 }
 
-export interface NewsletterDraft { subject: string; preheader: string; sections: NewsletterSection[] }
+export interface NewsletterDraft { subject: string; preheader: string; sections: NewsletterSection[]; /** The org's logo (or name) at the top: the welcome automation only. */ header?: EmailBrand | null }
 
 export const LIMITS = { subject: 150, preheader: 150, headline: 120, body: 2500, sections: 8, label: 40, url: 500, alt: 120 }
 
@@ -77,6 +79,7 @@ export function renderNewsletter(d: NewsletterDraft, footer: NewsletterFooter, u
     + `<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;mso-hide:all;">${esc(d.preheader)}</span>`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f2ef;"><tr><td align="center" style="padding:16px 8px;">`
     + `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:564px;background:#fff;border-radius:12px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#222;">`
+    + (d.header ? `<tr><td style="padding:20px 22px 0;">${brandHeaderHtml(d.header).replace('margin:0 0 18px;', 'margin:0;')}</td></tr>` : '')
     + sections
     + `<tr><td style="padding:16px 22px;font-size:12px;line-height:1.5;color:#6b7280;">${foot}</td></tr>`
     + `</table></td></tr></table></body></html>`

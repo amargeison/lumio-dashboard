@@ -8,6 +8,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { verifiedSender } from './comms-rules'
 import { hashInviteToken, inviteEmail, inviteLink, invitesLeft, newInviteToken, type InviteRole } from './invites'
 import { isTestAddress } from './comms-consent'
+import { emailBrandFor, loadHelpLinks } from './email-brand-server'
+import type { ImpactOrgSettings } from './org'
 
 // The www address: a browser treats the bare domain as a different site.
 const SITE = 'https://www.lumiosports.com'
@@ -56,6 +58,17 @@ export async function createInvite(db: SupabaseClient, org: OrgForInvite, t: Inv
 
 export const isDryRun = dryRun
 
+/** The invite email with the org's logo, and (office users, website editors) the help links. */
+export async function inviteMail(db: SupabaseClient, org: OrgForInvite, role: InviteTarget['role'], link: string) {
+  const { data } = await db.from('impact_orgs').select('settings').eq('hq_id', org.hqId).maybeSingle()
+  const settings = (data?.settings ?? null) as ImpactOrgSettings | null
+  const [brand, help] = await Promise.all([
+    emailBrandFor(db, org.hqId, settings, org.name),
+    role === 'hq' || role === 'website' ? loadHelpLinks(db, settings) : Promise.resolve(null),
+  ])
+  return inviteEmail({ org: org.name, role, link, brand, help })
+}
+
 export async function sendInvite(db: SupabaseClient, org: OrgForInvite, t: InviteTarget): Promise<InviteResult> {
   if (!invitesOn()) return { ok: false, error: 'Invites aren’t switched on yet.', status: 503 }
   const sender = senderFor(org.slug)
@@ -66,7 +79,7 @@ export async function sendInvite(db: SupabaseClient, org: OrgForInvite, t: Invit
   const { link } = made, row = { id: made.id }
   if (dryRun()) return { ok: true, link }
 
-  const mail = inviteEmail({ org: org.name, role: t.role, link })
+  const mail = await inviteMail(db, org, t.role, link)
   const failed = async (message: string): Promise<InviteResult> => {
     await db.from('impact_invites').update({ revoked_at: new Date().toISOString() }).eq('id', row.id)
     console.error('[impact/invite] send failed →', `@${t.email.split('@')[1]}:`, message)

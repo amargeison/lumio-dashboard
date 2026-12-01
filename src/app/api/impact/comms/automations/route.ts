@@ -6,6 +6,7 @@ import { brandFor, type ImpactOrgSettings } from '@/lib/impact/org'
 import { allowanceCheck, mailerFor, type OrgRow } from '@/lib/impact/comms-server'
 import { serviceDb } from '@/lib/impact/invite-send'
 import { rateLimit } from '@/lib/rate-limit'
+import { emailBrandFor } from '@/lib/impact/email-brand-server'
 import { footerAddress, renderNewsletter } from '@/lib/impact/newsletter'
 
 export const runtime = 'nodejs'
@@ -52,8 +53,9 @@ export async function POST(req: NextRequest) {
       const { data: me } = await serviceDb().from('sports_profiles').select('display_name').eq('id', auth.user.id).maybeSingle()
       const m = sampleFor(kind, step, config, world, String(me?.display_name ?? '').includes('@') ? 'there' : String(me?.display_name ?? 'there'))
       const subject = `[Test] ${m.subject}`.slice(0, 160)
+      const header = kind === 'welcome' ? await emailBrandFor(serviceDb(), hqId, org.settings as ImpactOrgSettings, orgName) : null
       const mail = mailer.buildWith({ id: auth.user.id, email: to } as Parameters<typeof mailer.buildWith>[0], subject, () => {
-        return renderNewsletter({ subject, preheader: '', sections: [{ headline: '', body: [testNote(m.missing), m.body].filter(Boolean).join('\n\n'), ...(m.button ? { button: m.button } : {}) }] }, { org: orgName, address: footerAddress((org.settings ?? {}) as ImpactOrgSettings), sender: mailer.from.replace(/^.*<|>$/g, '') }, null, AUTOMATION_PURPOSE[kind])
+        return renderNewsletter({ subject, preheader: '', sections: [{ headline: '', body: [testNote(m.missing), m.body].filter(Boolean).join('\n\n'), ...(m.button ? { button: m.button } : {}) }], header }, { org: orgName, address: footerAddress((org.settings ?? {}) as ImpactOrgSettings), sender: mailer.from.replace(/^.*<|>$/g, '') }, null, AUTOMATION_PURPOSE[kind])
       })
       const res = await mailer.send([{ ...mail, to, headers: {} }])
       if ('error' in res || !res.ids[0]) return NextResponse.json({ error: `The test couldn’t be sent: ${'error' in res ? res.error : 'no id came back'}` }, { status: 502 })
