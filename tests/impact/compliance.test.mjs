@@ -143,3 +143,13 @@ test('safeguarding runs out 3 years after the course, and is flagged in Complian
   const items = C.complianceItems([{ id: 's1', name: 'Sam Porter', role: 'Coach', kind: 'coach', certificates: [sg('2023-09-01')] }])
   assert.match(items[0].text, /Sam Porter · Coach · Safeguarding expired 1 Sept 2026/)
 })
+
+test('the safeguarding renewal period is the org’s setting (default 3 years), in Compliance and Needs attention', async () => {
+  const C = await import('../../src/lib/impact/compliance.ts')
+  const staff = [{ id: 's1', name: 'Sam Porter', role: 'coach', dbs_status: 'valid', dbs_expiry: '2028-01-01', first_aid_expiry: '2028-01-01', safeguarding_date: '2024-06-01' }]
+  const sg = years => C.compliancePeople({ staff, safeguardingYears: years }, '2026-11-30')[0].certificates.find(c => c.name === 'Safeguarding')
+  assert.deepEqual([sg(undefined).date, sg(undefined).state], ['2027-06-01', 'ok'], 'default: 3 years')
+  assert.deepEqual([sg(2).date, sg(2).state], ['2026-06-01', 'expired'], '2 years: it’s overdue')
+  assert.equal(C.complianceItems(C.compliancePeople({ staff, safeguardingYears: 2 }, '2026-11-30'))[0].text, 'Sam Porter · Coach · Safeguarding expired 1 Jun 2026')
+  assert.equal(sg(9).date, '2027-06-01', 'out of range falls back to 3')
+})

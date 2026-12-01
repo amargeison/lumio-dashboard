@@ -47,6 +47,8 @@ export interface ImpactOrgSettings {
   charityNumber?: string
   /** Registered company number, optional (a company, CIC or a charity that's also a company); footer when set. */
   companyNumber?: string
+  /** How long a safeguarding course lasts before it's due again, 1–5 years (default 3): Compliance and Needs attention. */
+  safeguardingYears?: number
   /** The org's safeguarding lead. */
   safeguarding?: { name?: string; contact?: string }
   /** The org's own term dates (see term.ts). */

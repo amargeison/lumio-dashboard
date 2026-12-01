@@ -42,7 +42,7 @@ export function loadErrorLine(errors: LoadError[]): string | null {
   return `${first.message} (${first.step})${errors.length > 1 ? ` and ${errors.length - 1} more` : ''}`
 }
 
-export async function loadHqData(db: SupabaseClient, hqId: string, today = isoToday(), onStage?: (stage: string) => void, termDates?: unknown): Promise<HqLoad> {
+export async function loadHqData(db: SupabaseClient, hqId: string, today = isoToday(), onStage?: (stage: string) => void, termDates?: unknown, safeguardingYears?: number): Promise<HqLoad> {
   const errors: LoadError[] = []
   const fail = (step: string, e: unknown) => {
     const message = messageOf(e)
@@ -88,7 +88,7 @@ export async function loadHqData(db: SupabaseClient, hqId: string, today = isoTo
   onStage?.('fetches done')
   const rows = {
     schools, programmes, campaigns, events, donations, checkins,
-    venues: (venues as { session_day?: string | null; session_time?: string | null }[]).map(cleanVenueRow), staffVenues, staff, volunteers, families, children, sessions, attendance, programmeLinks, responses, cpd: cpdRows, members, appMessaged,
+    safeguardingYears, venues: (venues as { session_day?: string | null; session_time?: string | null }[]).map(cleanVenueRow), staffVenues, staff, volunteers, families, children, sessions, attendance, programmeLinks, responses, cpd: cpdRows, members, appMessaged,
   } as unknown as LiveRows
 
   const [data, people, insights, cohorts, familySessions, packs] = [

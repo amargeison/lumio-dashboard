@@ -220,7 +220,7 @@ export default function VenuesTab({ initialId }: { initialId?: string }) {
                 </div>
                 <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 4 }}>{[formatDayTime(v.day, v.time), d?.postcode, live ? (v.coaches?.length ? v.coaches.join(', ') : 'no coach yet') : `lead: ${d?.leadCoach}`].filter(Boolean).join(' · ')}</div>
                 <div style={{ fontSize: 12, color: '#5B554F', marginTop: 8, background: '#F7F5F2', borderRadius: 9, padding: '8px 11px' }}>
-                  {[d?.courts, vols ? `${v.tenors} ${brand.volunteers}` : null, `${d?.familiesRegistered ?? 0} families registered`].filter(x => x && x !== '—').join(' · ')}
+                  {[d?.courts, vols ? `${v.tenors} ${brand.volunteers}` : null, `${d?.familiesRegistered ?? 0} ${d?.familiesRegistered === 1 ? 'family' : 'families'} registered`].filter(x => x && x !== '—').join(' · ')}
                 </div>
                 <div style={{ display: 'flex', gap: 16, marginTop: 10, borderTop: '1px solid #F0EBE5', paddingTop: 10, alignItems: 'center' }}>
                   <div>

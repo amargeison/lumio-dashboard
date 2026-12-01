@@ -79,6 +79,8 @@ export interface LiveRows {
   checkins: { children_count: number | null; session_date?: string | null }[]
   // Impact-owned people & places (drafts 213/214) — empty until applied.
   venues?: { id: string; name: string; address: string | null; postcode: string | null; courts: string | null; surface: string | null; access_notes: string | null; storage_notes: string | null; session_day: string | null; session_time: string | null; inclusive: boolean; external_partner: string | null; external_url: string | null; notes: string | null; capacity?: number | null; status?: 'running' | 'coming_soon' | 'paused' | null; session_minutes?: number | null; town?: string | null }[]
+  /** Settings → Organisation: years a safeguarding course lasts (default 3). */
+  safeguardingYears?: number
   /** Which coaches run which weekend venues (245). */
   staffVenues?: { staff_id: string; venue_id: string }[]
   staff?: { id: string; name: string; role: string; qualification: string | null; email: string | null; phone: string | null; availability: string | null; specialisms: string[] | null; dbs_status: string; dbs_number: string | null; dbs_expiry: string | null; safeguarding_date: string | null; first_aid_expiry: string | null; insurance: string | null; notes: string | null }[]
@@ -285,7 +287,7 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
       specialisms: s.specialisms ?? [], schools: progIds.map(progLabel).filter(Boolean).join(' · ') || 'Unassigned',
       sessionsWeek: sessions.filter(x => x.lead_staff_id === s.id && now - new Date(x.session_date).getTime() < 7 * DAY_MS && new Date(x.session_date).getTime() <= now).length,
       childrenCovered: kids.filter(k => k.programme_id && progIds.includes(k.programme_id)).length,
-      certificates: staffCertificates(s, today) }
+      certificates: staffCertificates(s, today, rows.safeguardingYears) }
   })
   data.COACH_DETAILS = Object.fromEntries(staff.map(s => {
     const d: TpPersonDetail = { email: s.email ?? '', phone: s.phone ?? '', availability: s.availability ?? '—', dbsNumber: s.dbs_number ?? '—',
@@ -315,7 +317,7 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
     const { state } = dbsCertificate(v.dbs_status, v.dbs_expiry, today)
     return { id: v.id, name: v.name, venue: venues.find(x => x.id === v.venue_id)?.name ?? 'No venue yet', inducted: v.inducted,
       dbs: state === 'expired' ? 'expired' : state === 'expiring' ? 'due-soon' : v.dbs_status === 'valid' ? 'valid' : v.dbs_status === 'pending' ? 'pending' : 'n/a',
-      sessionsCovered: 0, since: monthYear(v.since), note: v.notes ?? undefined, certificates: volunteerCertificates(v, today) }
+      sessionsCovered: 0, since: monthYear(v.since), note: v.notes ?? undefined, certificates: volunteerCertificates(v, today, rows.safeguardingYears) }
   })
   data.TENOR_DETAILS = Object.fromEntries(vols.map(v => [v.id, {
     email: v.email ?? '', phone: v.phone ?? '', availability: '—', dbsNumber: '—', dbsIssued: '—', dbsExpiry: '—',
