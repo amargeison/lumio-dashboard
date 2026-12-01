@@ -36,16 +36,25 @@ export function dbsCertificate(status: string, expiry: string | null | undefined
   return { name: 'DBS', date: expiry ?? null, state }
 }
 const firstAid = (expiry: string | null | undefined, today: string): Certificate => ({ name: 'First aid', date: expiry ?? null, state: expiryState(expiry, today) })
-const safeguarding = (completed: string | null | undefined): Certificate => ({ name: 'Safeguarding', date: completed ?? null, state: completed ? 'ok' : 'not recorded' })
+/** Safeguarding training lasts this long from the course date, unless the org sets its own (Settings → Organisation, 1–5 years). */
+export const SAFEGUARDING_YEARS = 3
+export const safeguardingYears = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 5 ? (v as number) : SAFEGUARDING_YEARS)
+const plusYears = (iso: string, n: number) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); const t = new Date(Date.UTC(y + n, m - 1, d)); return t.toISOString().slice(0, 10) }
+/** The certificate's date is when it runs out (course date + 3 years), so it's flagged expiring and expired like the others. */
+const safeguarding = (completed: string | null | undefined, today: string, years = SAFEGUARDING_YEARS): Certificate => {
+  if (!completed) return { name: 'Safeguarding', date: null, state: 'not recorded' }
+  const until = plusYears(completed, safeguardingYears(years))
+  return { name: 'Safeguarding', date: until, state: expiryState(until, today) }
+}
 
-export const staffCertificates = (s: { dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; safeguarding_date?: string | null }, today: string): Certificate[] =>
-  [dbsCertificate(s.dbs_status, s.dbs_expiry, today), firstAid(s.first_aid_expiry, today), safeguarding(s.safeguarding_date)]
+export const staffCertificates = (s: { dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; safeguarding_date?: string | null }, today: string, years?: number): Certificate[] =>
+  [dbsCertificate(s.dbs_status, s.dbs_expiry, today), firstAid(s.first_aid_expiry, today), safeguarding(s.safeguarding_date, today, years)]
 
 // A volunteer's induction is their safeguarding training.
-export const volunteerCertificates = (v: { dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; induction_date?: string | null }, today: string): Certificate[] => [
+export const volunteerCertificates = (v: { dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; induction_date?: string | null }, today: string, years?: number): Certificate[] => [
   ...(v.dbs_status === 'n/a' && !v.dbs_expiry ? [] : [dbsCertificate(v.dbs_status, v.dbs_expiry, today)]),
   firstAid(v.first_aid_expiry, today),
-  safeguarding(v.induction_date),
+  safeguarding(v.induction_date, today, years),
 ]
 
 export const roleLabel = (r: string) => r === 'lead' ? 'Lead' as const : r === 'assistant' ? 'Assistant' as const : r === 'apprentice' ? 'Apprentice' as const : 'Coach' as const
@@ -54,9 +63,9 @@ type StaffRow = Parameters<typeof staffCertificates>[0] & { id: string; name: st
 type VolunteerRow = Parameters<typeof volunteerCertificates>[0] & { id: string; name: string }
 
 /** Everyone the rule covers, coaches first. */
-export const compliancePeople = (rows: { staff?: StaffRow[]; volunteers?: VolunteerRow[] }, today: string): CompliancePerson[] => [
-  ...(rows.staff ?? []).map(s => ({ id: s.id, name: s.name, role: roleLabel(s.role), kind: 'coach' as const, certificates: staffCertificates(s, today) })),
-  ...(rows.volunteers ?? []).map(v => ({ id: v.id, name: v.name, role: 'Volunteer', kind: 'volunteer' as const, certificates: volunteerCertificates(v, today) })),
+export const compliancePeople = (rows: { staff?: StaffRow[]; volunteers?: VolunteerRow[]; safeguardingYears?: number }, today: string): CompliancePerson[] => [
+  ...(rows.staff ?? []).map(s => ({ id: s.id, name: s.name, role: roleLabel(s.role), kind: 'coach' as const, certificates: staffCertificates(s, today, rows.safeguardingYears) })),
+  ...(rows.volunteers ?? []).map(v => ({ id: v.id, name: v.name, role: 'Volunteer', kind: 'volunteer' as const, certificates: volunteerCertificates(v, today, rows.safeguardingYears) })),
 ]
 
 export const longDate = (iso: string) => {
@@ -73,6 +82,10 @@ export function certText(c: Certificate): string {
 }
 
 export const needsAction = (c: Certificate) => c.state === 'expired' || c.state === 'expiring'
+
+/** Marked valid by hand but with no renewal date on file: the card says "valid · no date", Compliance says "not recorded". */
+export const dbsValidNoDate = (dbs: string, certificates?: Certificate[]) =>
+  dbs === 'valid' && certificates?.find(c => c.name === 'DBS')?.state === 'not recorded'
 
 /** Everything to act on: expired first, then the oldest or soonest date. */
 export function complianceItems(people: CompliancePerson[]): ComplianceItem[] {

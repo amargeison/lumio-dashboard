@@ -13,11 +13,12 @@
 // don't, none are sent: the run is held, logged, and tried again after the daily reset.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { selectAutomations, type AutomationKind, type AutomationRow, type AutomationWorld, type Selection } from './automations'
+import { selectAutomations, AUTOMATION_PURPOSE, type AutomationKind, type AutomationRow, type AutomationWorld, type Selection } from './automations'
 import { FAMILY_COLS, SENDING_OFF_MESSAGE, automationHold, mailerFor, sendingAllowed, ukToday, type OrgRow } from './comms-server'
 import { addDays, ukClock } from './comms-settings'
 import { brandFor } from './org'
 import type { AudienceFamily } from './audiences'
+import { cleanVenueRow } from './session-time'
 
 export async function loadAutomations(db: SupabaseClient, hqId: string): Promise<AutomationRow[]> {
   const { data, error } = await db.from('impact_automations').select('id, kind, enabled, config').eq('hq_id', hqId)
@@ -36,7 +37,7 @@ export async function loadWorld(db: SupabaseClient, hqId: string, orgName: strin
   const [families, children, programmes, sessions, packIssues, venues, booklet, sends, schools, exceptions, items] = await Promise.all([
     q<AudienceFamily>('tp_families', db.from('tp_families').select(FAMILY_COLS).eq('hq_id', hqId).limit(20000)),
     q<AutomationWorld['children'][number]>('tp_children', db.from('tp_children').select('id, family_id, programme_id, school_id').eq('hq_id', hqId).limit(50000)),
-    q<AutomationWorld['programmes'][number]>('tp_programmes', db.from('tp_programmes').select('id, school_id, current_week, status').eq('hq_id', hqId)),
+    q<AutomationWorld['programmes'][number]>('tp_programmes', db.from('tp_programmes').select('id, school_id, current_week, status, start_date').eq('hq_id', hqId)),
     q<AutomationWorld['sessions'][number]>('tp_sessions', db.from('tp_sessions').select('id, kind, programme_id, venue_id, session_date').eq('hq_id', hqId).gte('session_date', addDays(today, -60)).lte('session_date', addDays(today, 7)).limit(5000)),
     q<{ id: string; child_id: string; issued_at: string; item_id: string | null }>('tp_pack_issues', db.from('tp_pack_issues').select('id, child_id, issued_at, item_id').eq('hq_id', hqId).gte('issued_at', `${addDays(today, -3)}T00:00:00Z`).limit(5000)),
     q<AutomationWorld['venues'][number]>('tp_venues', db.from('tp_venues').select('id, name, session_time, session_day, status, town, external_url').eq('hq_id', hqId)),
@@ -53,7 +54,7 @@ export async function loadWorld(db: SupabaseClient, hqId: string, orgName: strin
   }
   return {
     today, weekday: clock.weekday, org: orgName,
-    families, children, programmes, schools, sessions, attendance, venues,
+    families, children, programmes, schools, sessions, attendance, venues: venues.map(cleanVenueRow),
     packIssues: packIssues.map(p => ({ id: p.id, child_id: p.child_id, issued_at: p.issued_at, item: items.find(i => i.id === p.item_id)?.name ?? null })),
     noSession: new Set(exceptions.map(e => `${e.venue_id}|${e.on_date}`)),
     whyCome: (Array.isArray(settings?.newsletter?.whyCome) ? settings!.newsletter!.whyCome as unknown[] : []).map(x => String(x)),
@@ -113,7 +114,7 @@ export async function runAutomations(service: SupabaseClient, org: OrgRow, opts:
       .insert({ hq_id: org.hq_id, automation_id: c.automationId, family_id: c.familyId, step: c.step, send_date: world.today, status: 'claimed' }).select('id').single()
     if (claimErr || !claim) continue
     const f = fams.get(c.familyId)!
-    const mail = mailer.build(f, { subject: c.subject, preheader: '', sections: [{ headline: '', body: c.body, ...(c.button ? { button: c.button } : {}) }] })
+    const mail = mailer.build(f, { subject: c.subject, preheader: '', sections: [{ headline: '', body: c.body, ...(c.button ? { button: c.button } : {}) }] }, AUTOMATION_PURPOSE[c.kind])
     const res = await mailer.send([mail])
     const providerId = 'ids' in res ? res.ids[0] : null
     const ok = !!providerId

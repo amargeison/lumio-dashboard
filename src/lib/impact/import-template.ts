@@ -17,7 +17,8 @@ const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g
 const cell = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
 /** "date_of_birth" → "Date of birth" — the template's heading for a field. */
-export const headingFor = (field: string) => field === 'fsm' ? 'FSM' : field.charAt(0).toUpperCase() + field.slice(1).replace(/_/g, ' ')
+export const headingFor = (field: string) => field === 'fsm' ? 'FSM' : field === 'opt_in_email' ? 'News by email' : field === 'opt_in_sms' ? 'News by text'
+  : field.charAt(0).toUpperCase() + field.slice(1).replace(/_/g, ' ')
 
 type TemplateCategory = Exclude<ImpactImportCategory, 'contacts'>
 /** The template's tabs, in order: the saved categories, with Community after Children. */
@@ -38,6 +39,8 @@ const SAY: Record<string, string> = {
   current_week: '0–10', week_number: '1–10', satisfaction: '1–5', specialisms: 'Separate with ;', areas_helped: 'Separate with ;',
   medical_notes: 'Allergies, conditions, SEND notes', notes: 'Anything else', pack_size: 'One of your pack’s sizes',
   paid_item_amount: 'Pounds', first_visit: 'Date of their first weekend session — recorded as attended',
+  opt_in_email: 'Yes only if the family opted in to news by email. Blank or No: no newsletters (session emails still go)',
+  opt_in_sms: 'Yes only if the family opted in to news by text',
   consent_data: 'Agreed to their data being held', child_date_of_birth: 'Only needed when two children share a name',
   tags: 'parent / volunteer / coach', kind: 'school or weekend',
   weekend_venue: 'The weekend venue they come to, exactly as on the Venues tab',

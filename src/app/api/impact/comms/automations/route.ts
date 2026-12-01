@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { impactHq } from '@/lib/impact/import-auth'
-import { AUTOMATION_KINDS, AUTOMATION_META, sampleFor, testNote, type AutomationKind, type AutomationRow } from '@/lib/impact/automations'
+import { AUTOMATION_KINDS, AUTOMATION_META, AUTOMATION_PURPOSE, programmeWeekNotes, sampleFor, testNote, type AutomationKind, type AutomationRow } from '@/lib/impact/automations'
 import { loadWorld, previewAutomations } from '@/lib/impact/automation-server'
 import { brandFor, type ImpactOrgSettings } from '@/lib/impact/org'
 import { allowanceCheck, mailerFor, type OrgRow } from '@/lib/impact/comms-server'
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
       const m = sampleFor(kind, step, config, world, String(me?.display_name ?? '').includes('@') ? 'there' : String(me?.display_name ?? 'there'))
       const subject = `[Test] ${m.subject}`.slice(0, 160)
       const mail = mailer.buildWith({ id: auth.user.id, email: to } as Parameters<typeof mailer.buildWith>[0], subject, () => {
-        return renderNewsletter({ subject, preheader: '', sections: [{ headline: '', body: [testNote(m.missing), m.body].filter(Boolean).join('\n\n'), ...(m.button ? { button: m.button } : {}) }] }, { org: orgName, address: footerAddress((org.settings ?? {}) as ImpactOrgSettings), sender: mailer.from.replace(/^.*<|>$/g, '') }, null)
+        return renderNewsletter({ subject, preheader: '', sections: [{ headline: '', body: [testNote(m.missing), m.body].filter(Boolean).join('\n\n'), ...(m.button ? { button: m.button } : {}) }] }, { org: orgName, address: footerAddress((org.settings ?? {}) as ImpactOrgSettings), sender: mailer.from.replace(/^.*<|>$/g, '') }, null, AUTOMATION_PURPOSE[kind])
       })
       const res = await mailer.send([{ ...mail, to, headers: {} }])
       if ('error' in res || !res.ids[0]) return NextResponse.json({ error: `The test couldn’t be sent: ${'error' in res ? res.error : 'no id came back'}` }, { status: 502 })
@@ -68,9 +68,13 @@ export async function POST(req: NextRequest) {
   try {
     const sel = await previewAutomations(db, hqId, orgName, list, org.settings as Parameters<typeof loadWorld>[4])
     const mine = <T extends { kind: string }>(xs: T[]) => xs.filter(x => x.kind === kind)
+    // Programme week finding nobody says why, per programme.
+    const notes = kind === 'programme_week' && !mine(sel.send).length
+      ? programmeWeekNotes(await loadWorld(db, hqId, orgName, new Date(), org.settings as Parameters<typeof loadWorld>[4]), list.find(a => a.kind === kind)?.config) : []
     return NextResponse.json({
+      notes,
       send: mine(sel.send).map(c => ({ name: c.guardian, step: c.step, subject: c.subject, body: c.body })),
-      waiting: mine(sel.waiting).map(c => ({ name: c.guardian, step: c.step })),
+      waiting: mine(sel.waiting).map(c => ({ name: c.guardian, step: c.step, because: c.because })),
       skipped: mine(sel.skipped).map(c => ({ name: c.guardian, step: c.step, reason: c.reason })),
     })
   } catch (e) {

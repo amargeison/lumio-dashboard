@@ -7,6 +7,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { verifiedSender } from './comms-rules'
 import { hashInviteToken, inviteEmail, inviteLink, invitesLeft, newInviteToken, type InviteRole } from './invites'
+import { isTestAddress } from './comms-consent'
 
 // The www address: a browser treats the bare domain as a different site.
 const SITE = 'https://www.lumiosports.com'
@@ -38,10 +39,13 @@ export function senderFor(slug: string): { ok: true; address: string | null } | 
 export async function createInvite(db: SupabaseClient, org: OrgForInvite, t: InviteTarget): Promise<{ ok: true; id: string; link: string } | { ok: false; error: string; status: number }> {
   if (!invitesOn()) return { ok: false, error: 'Invites aren’t switched on yet.', status: 503 }
   if (!invitesLeft(await sentThisHour(db, org.hqId))) return { ok: false, error: 'Hourly invite limit reached. Try again later.', status: 429 }
-  const target = t.role === 'parent' ? { family_id: t.familyId } : { staff_id: t.staffId }
-  // A new invite replaces any that is still waiting, so only the latest link works.
-  await db.from('impact_invites').update({ revoked_at: new Date().toISOString() })
+  const target = t.role === 'parent' ? { family_id: t.familyId } : t.role === 'coach' ? { staff_id: t.staffId } : {}
+  // A new invite replaces any that is still waiting, so only the latest link works
+  // (office users and website editors have no record behind them: matched on the address).
+  let stale = db.from('impact_invites').update({ revoked_at: new Date().toISOString() })
     .eq('hq_id', org.hqId).eq('role', t.role).match(target).is('accepted_at', null).is('revoked_at', null)
+  if (t.role === 'hq' || t.role === 'website') stale = stale.ilike('email', t.email.trim())
+  await stale
   const token = newInviteToken()
   const { data: row, error } = await db.from('impact_invites')
     .insert({ hq_id: org.hqId, role: t.role, ...target, email: t.email.trim(), token_hash: hashInviteToken(token), created_by: org.userId })
@@ -68,6 +72,7 @@ export async function sendInvite(db: SupabaseClient, org: OrgForInvite, t: Invit
     console.error('[impact/invite] send failed →', `@${t.email.split('@')[1]}:`, message)
     return { ok: false, error: 'The invite email could not be sent.', status: 502 }
   }
+  if (isTestAddress(t.email)) { console.log('[impact/invite] test address, not sent →', `@${t.email.split('@')[1]}`); return { ok: true, link } }
   try {
     const resend = new (await import('resend')).Resend(process.env.RESEND_API_KEY)
     const { error: sendError } = await resend.emails.send({ from: `${org.name.replace(/["<>\\]/g, '')} <${address}>`, to: t.email.trim(), subject: mail.subject, html: mail.html })

@@ -206,9 +206,9 @@ test('Community: a family at its weekend venue, a child with no school, and the 
 test('Community: the template has the tab, and its rows are read with no AI', async () => {
   const tabs = templateSheets()
   const community = tabs.find(t => t.name === 'Community')
-  assert.deepEqual(community.rows[0], ['Guardian name', 'Email', 'Phone', 'Child name', 'Date of birth', 'Venue name', 'First visit', 'Consent data', 'Consent photo', 'Notes'])
+  assert.deepEqual(community.rows[0], ['Guardian name', 'Email', 'Phone', 'Child name', 'Date of birth', 'Venue name', 'First visit', 'Consent data', 'Consent photo', 'News by email', 'News by text', 'Notes'])
   assert.ok(tabs.find(t => t.name === 'Families').rows[0].includes('Weekend venue'))
-  community.rows.push(['Chris Doyle', 'chris.doyle@example.com', '07700 900350', 'Ben Doyle', '02/05/2017', 'Kingsmead Rec Ground', '03/10/2026', 'Yes', 'No', ''])
+  community.rows.push(['Chris Doyle', 'chris.doyle@example.com', '07700 900350', 'Ben Doyle', '02/05/2017', 'Kingsmead Rec Ground', '03/10/2026', 'Yes', 'No', 'Yes', '', ''])
   const read = B.readRecords(await B.readWorkbook(await B.workbookFile(tabs)))
   assert.equal(read.forAi.length, 0)
   assert.deepEqual([read.found.children.length, read.found.families.length, read.found.registers.length], [1, 1, 1])
@@ -250,4 +250,46 @@ test('undo: rows edited since the import are counted from their fingerprints', (
   const now = { tp_children: { k1: fingerprint({ ...row, year_group: 'Y4' }), k2: fingerprint({ id: 'k2', name: 'Finn' }) } }
   assert.deepEqual(editedSince(then, now), { tp_children: 1 })
   assert.deepEqual(editedSince(then, then), {})
+})
+
+// ── Email consent on import (agreed 30 Nov) ─────────────────────────────────
+const famPlan = (rows, extra = {}, existing = emptyExisting()) => planImport(cleanForPlan({ families: rows }), existing, B.ctx({ fileName: 'Families.xlsx', ...extra }))
+const famRows = p => p.ops.filter(o => o.kind === 'insert' && o.table === 'tp_families').map(o => o.row)
+
+test('import consent: with no opt-in column, families come in with email off and are counted for the preview', () => {
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', consent_data: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org' }])
+  assert.deepEqual(famRows(p).map(r => [r.opt_in_email, r.opt_in_sms]), [[false, false], [false, false]])
+  assert.equal(p.noEmailConsent, 2)
+})
+
+test('import consent: an opt-in column is used as given, with where it came from', () => {
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', opt_in_email: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org', opt_in_email: 'No', opt_in_sms: 'Yes' }])
+  const [d, r] = famRows(p)
+  assert.equal(d.opt_in_email, true); assert.equal(d.email_opt_in_source, 'Import: the file’s opt-in column (Families.xlsx)'); assert.ok(d.email_opt_in_at)
+  assert.equal(r.opt_in_email, false); assert.equal(r.opt_in_sms, true)
+  assert.equal(p.noEmailConsent, 0)
+})
+
+test('import consent: "These families have already opted in" turns email on with the source and date', () => {
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org' }], { confirmEmailOptIn: true })
+  const [d] = famRows(p)
+  assert.equal(d.opt_in_email, true)
+  assert.equal(d.email_opt_in_source, 'Import: confirmed by HQ (Families.xlsx)')
+  assert.equal(d.email_opt_in_at, '2026-11-26T10:00:00.000Z')
+  assert.equal(d.opt_in_sms, false, 'texts stay off: the tick is for email')
+})
+
+test('import consent: a re-import never opts back in a family who unsubscribed; "No" in the file turns it off', () => {
+  const existing = emptyExisting()
+  existing.families = [
+    { id: 'f1', guardian_name: 'Dawn Harper', email: 'dawn@example.org', opt_in_email: false, marketing_unsubscribed_at: '2026-11-01T00:00:00Z', unsubscribed_at: null },
+    { id: 'f2', guardian_name: 'Ravi Shah', email: 'ravi@example.org', opt_in_email: true, unsubscribed_at: null },
+    { id: 'f3', guardian_name: 'Sam Lee', email: 'sam@example.org', opt_in_email: false, unsubscribed_at: null },
+  ]
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', opt_in_email: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org', opt_in_email: 'No' }, { guardian_name: 'Sam Lee', email: 'sam@example.org', opt_in_email: 'Yes' }], {}, existing)
+  const patch = id => p.ops.find(o => o.kind === 'update' && o.id === id)?.patch ?? {}
+  assert.equal('opt_in_email' in patch('f1'), false, 'unsubscribed from news: not opted back in')
+  assert.equal(patch('f2').opt_in_email, false)
+  assert.equal(patch('f3').opt_in_email, true)
+  assert.match(patch('f3').email_opt_in_source, /opt-in column/)
 })

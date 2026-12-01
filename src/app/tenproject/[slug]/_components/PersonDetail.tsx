@@ -18,11 +18,13 @@ const DBS_TONE: Record<string, 'green' | 'amber' | 'red' | 'grey'> = {
 
 function initials(name: string) { return name.split(' ').map(w => w[0]).slice(0, 2).join('') }
 
-export function PersonDetailView({ person, detail, kind, onBack }: {
+export function PersonDetailView({ person, detail, kind, onBack, onEdit }: {
   person: { name: string; role?: string; qual?: string; specialisms?: string[]; dbs: string; online?: boolean; sessionsWeek?: number; childrenCovered?: number; sessionsCovered?: number; inducted?: boolean }
   detail: TpPersonDetail
   kind: 'coach' | 'tenor'
   onBack: () => void
+  /** Live, HQ: edit this person's record. */
+  onEdit?: () => void
 }) {
   const { brand, mode } = useImpact()
   const stats: [string | number, string][] = kind === 'coach'
@@ -34,6 +36,7 @@ export function PersonDetailView({ person, detail, kind, onBack }: {
       <button onClick={onBack} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', color: TP_DARK, border: '1px solid #E7E2DC', borderRadius: 9, padding: '8px 14px', fontSize: 12, fontWeight: 800, cursor: 'pointer', width: 'fit-content' }}>
         <ArrowLeft size={14} /> All {kind === 'coach' ? 'coaches' : brand.volunteers}
       </button>
+      {onEdit && <button onClick={onEdit} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', color: TP_DARK, border: '1px solid #E7E2DC', borderRadius: 9, padding: '8px 14px', fontSize: 12, fontWeight: 800, cursor: 'pointer', width: 'fit-content', marginTop: -8 }}>Edit profile, certificates and assignments</button>}
 
       {/* Header */}
       <Card>
@@ -140,7 +143,7 @@ export function AddCoachModal({ onAdd, onClose }: {
   const [name, setName] = useState('')
   const [role, setRole] = useState<TpCoach['role']>('Coach')
   const [qual, setQual] = useState('LTA Level 2')
-  const [specialisms, setSpecialisms] = useState('Mini/Red')
+  const [specialisms, setSpecialisms] = useState('')
   const [schools, setSchools] = useState('Unassigned')
 
   function submit() {
@@ -160,7 +163,7 @@ export function AddCoachModal({ onAdd, onClose }: {
     onClose()
   }
 
-  const field = { width: '100%', border: '1px solid #E7E2DC', borderRadius: 9, padding: '10px 12px', fontSize: 13, outline: 'none', background: '#F7F5F2' } as const
+  const field = { width: '100%', boxSizing: 'border-box', border: '1px solid #E7E2DC', borderRadius: 9, padding: '10px 12px', fontSize: 13, outline: 'none', background: '#F7F5F2', color: TP_DARK, fontFamily: 'inherit' } as const
   const label = { fontSize: 10.5, fontWeight: 800, color: '#8A847E', letterSpacing: 0.5, marginBottom: 4, display: 'block' } as const
 
   return (

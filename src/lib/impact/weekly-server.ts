@@ -7,6 +7,7 @@ import { brandFor, type ImpactOrgSettings } from './org'
 import { footerAddress } from './newsletter'
 import { previewUrl, publicCopies } from './media-server'
 import { weeklyMediaIds, httpsUrl, type WeeklyContent, type WeeklyData, type WeeklyImage, type WeeklySocial, type VenueStatus } from './weekly'
+import { cleanVenueRow } from './session-time'
 
 export interface NewsletterSettings { registerUrl?: string; whyCome?: string[]; optInReason?: string; colour?: string; preheader?: string }
 export const newsletterSettings = (s: ImpactOrgSettings | null | undefined) => ((s as { newsletter?: NewsletterSettings } | null)?.newsletter ?? {}) as NewsletterSettings
@@ -69,7 +70,7 @@ export async function loadWeeklyData(service: SupabaseClient, org: { hq_id: stri
     social: socialSettings(s),
     today,
     ...(time ? { time } : {}),
-    venues: (venues.data ?? []).map(v => ({
+    venues: (venues.data ?? []).map(cleanVenueRow).map(v => ({
       id: v.id as string, name: v.name as string, town: (v.town as string | null) ?? null, postcode: (v.postcode as string | null) ?? null,
       day: (v.session_day as string | null) ?? null, time: (v.session_time as string | null) ?? null, status: (v.status as VenueStatus) ?? 'running',
       partnerId: (v.partner_id as string | null) ?? null, bookingUrl: (v.external_url as string | null) ?? null, inclusive: !!v.inclusive,

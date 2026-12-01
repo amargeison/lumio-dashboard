@@ -24,6 +24,7 @@
 import { cleanRecord, dedupeRecords, foldText, type Rec } from '@/lib/import-engine/records'
 import { IMPACT_IMPORT_SCHEMA, IMPACT_SAVE_ORDER, IMPACT_CATEGORY_LABEL, type ImpactSaveCategory } from './import-schema'
 import { readPackColumns, type PackItem } from './packs'
+import { cleanDayTime, readDay } from './session-time'
 
 export const MAX_IMPORT_ROWS = 5000
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024
@@ -49,7 +50,8 @@ export type Action = 'new' | 'updated' | 'skipped' | 'review'
 export const ACTIONS: Action[] = ['new', 'updated', 'skipped', 'review']
 export type PlanRow = { label: string; action: Action; match?: string; changes?: string[]; notes?: string[]; writes: boolean }
 export type PlanTable = { key: string; label: string; counts: Record<Action, number>; rows: Record<Action, PlanRow[]> }
-export type ImportPlan = { tables: PlanTable[]; ops: Op[]; writes: number; records: number }
+/** noEmailConsent: new families with no email opt-in recorded in the file (they won't get newsletters unless HQ confirms). */
+export type ImportPlan = { tables: PlanTable[]; ops: Op[]; writes: number; records: number; noEmailConsent: number }
 
 /** The tables an import writes, in the order the rows are created (later ones link to earlier). */
 export const INSERT_ORDER = [
@@ -78,7 +80,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 type Col = [col: string, field: string, read: (v: unknown) => unknown]
 const T = (max = 500) => (v: unknown) => str(v, max)
-const SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'donations' | 'responses' | 'cpd'>, { table: string; cols: Col[]; defaults: Rec }> = {
+export const IMPORT_SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'donations' | 'responses' | 'cpd'>, { table: string; cols: Col[]; defaults: Rec }> = {
   schools: { table: 'tp_schools', defaults: { status: 'enquiry' }, cols: [
     ['name', 'name', T(200)], ['borough', 'borough', T()], ['address', 'address', T()], ['postcode', 'postcode', tidyPostcode], ['head_name', 'head_name', T()],
     ['pe_lead_name', 'pe_lead_name', T()], ['safeguarding_lead', 'safeguarding_lead', T()], ['contact_email', 'contact_email', T()],
@@ -88,8 +90,8 @@ const SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'donations' | 'resp
     ['current_week', 'current_week', num], ['status', 'status', T()], ['cost_pence', 'cost', pence], ['notes', 'notes', T(4000)]] },
   venues: { table: 'tp_venues', defaults: { inclusive: false }, cols: [
     ['name', 'name', T(200)], ['address', 'address', T()], ['postcode', 'postcode', tidyPostcode], ['courts', 'courts', T()], ['surface', 'surface', T()],
-    ['access_notes', 'access_notes', T()], ['storage_notes', 'storage_notes', T()], ['session_day', 'session_day', T(40)],
-    ['session_time', 'session_time', T(40)], ['inclusive', 'inclusive', bool], ['notes', 'notes', T(4000)]] },
+    ['access_notes', 'access_notes', T()], ['storage_notes', 'storage_notes', T()], ['session_day', 'session_day', v => (readDay(v) ?? T(40)(v))],
+    ['session_time', 'session_time', v => (cleanDayTime(null, str(v, 40)).time || null)], ['inclusive', 'inclusive', bool], ['notes', 'notes', T(4000)]] },
   coaches: { table: 'tp_staff', defaults: { role: 'coach', dbs_status: 'missing', specialisms: [] }, cols: [
     ['name', 'name', T(200)], ['role', 'role', T()], ['qualification', 'qualification', T()], ['email', 'email', T()], ['phone', 'phone', T()],
     ['availability', 'availability', T()], ['specialisms', 'specialisms', list], ['dbs_status', 'dbs_status', T()], ['dbs_number', 'dbs_number', T(60)],
@@ -132,6 +134,12 @@ export function cleanForPlan(records: Partial<Record<ImpactSaveCategory, Rec[]>>
   for (const c of IMPACT_SAVE_ORDER) {
     const rows = Array.isArray(records[c]) ? records[c]! : []
     const clean = rows.filter(r => r && typeof r === 'object').map(r => cleanRecord(IMPACT_IMPORT_SCHEMA, c, r)).filter((r): r is Rec => !!r)
+    // "Saturday 10:00" in one column: the day goes to the day, the time to the time.
+    if (c === 'venues') for (const r of clean) {
+      const dt = cleanDayTime(r.session_day as string | null, r.session_time as string | null)
+      if (dt.day) r.session_day = dt.day
+      if (dt.time) r.session_time = dt.time
+    }
     out[c] = dedupeRecords(IMPACT_IMPORT_SCHEMA, c, clean)
   }
   return out
@@ -140,7 +148,11 @@ export function cleanForPlan(records: Partial<Record<ImpactSaveCategory, Rec[]>>
 export const countRecords = (records: Partial<Record<string, unknown[]>>) =>
   Object.values(records).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0)
 
-type Ctx = { hqId: string; userId: string; newId: () => string; now: string; today: string }
+type Ctx = { hqId: string; userId: string; newId: () => string; now: string; today: string
+  /** The file's name, for where an opt-in came from. */
+  fileName?: string
+  /** HQ ticked "These families have already opted in to email (I can show this)". */
+  confirmEmailOptIn?: boolean }
 
 export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing: Existing, ctx: Ctx): ImportPlan {
   // Working copies: rows created by this plan join them, so later records link to them.
@@ -158,6 +170,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     return tables.get(key)!
   }
   let writes = 0
+  let noEmailConsent = 0
   // Every row written counts towards "Import N records", sessions and pack records included.
   const record = (key: string, label: string, row: PlanRow) => {
     const t = table(key, label)
@@ -196,8 +209,8 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
   }
 
   // ── Write one record: update the match, or create it ──
-  function put(c: keyof typeof SPEC, r: Rec, match: Row | null, how: string, links: Rec, pick: Row[], notes: string[]): string {
-    const spec = SPEC[c]
+  function put(c: keyof typeof IMPORT_SPEC, r: Rec, match: Row | null, how: string, links: Rec, pick: Row[], notes: string[]): string {
+    const spec = IMPORT_SPEC[c]
     const vals: Rec = {}
     for (const [col, field, read] of spec.cols) { const v = read(r[field]); if (v !== null && v !== undefined) vals[col] = v }
     const flags = flagsOf(r)
@@ -211,6 +224,15 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
         if ('consent_data' in patch || 'consent_photo' in patch) patch.consent_at = ctx.now
         // An unsubscribe in the file is honoured; an import never opts anyone back in.
         if (r.unsubscribed === true && !match.unsubscribed_at) Object.assign(patch, { unsubscribed_at: ctx.now, opt_in_email: false, opt_in_sms: false, opt_in_app: false })
+        // An opt-in column is used as given, except that it never opts back in a family who
+        // stopped emails or unsubscribed from news.
+        else {
+          const blocked = !!match.unsubscribed_at || !!match.marketing_unsubscribed_at
+          if (typeof r.opt_in_email === 'boolean' && r.opt_in_email !== match.opt_in_email && (!r.opt_in_email || !blocked)) {
+            Object.assign(patch, { opt_in_email: r.opt_in_email, email_opt_in_at: r.opt_in_email ? ctx.now : null, email_opt_in_source: r.opt_in_email ? `Import: the file’s opt-in column (${ctx.fileName ?? 'import'})` : null })
+          }
+          if (typeof r.opt_in_sms === 'boolean' && r.opt_in_sms !== match.opt_in_sms && (!r.opt_in_sms || !match.unsubscribed_at)) patch.opt_in_sms = r.opt_in_sms
+        }
         // A placeholder name gives way to a real one.
         if (/^Parent\/carer of /.test(String(match.guardian_name)) && vals.guardian_name && !/^Parent\/carer of /.test(String(vals.guardian_name))) patch.guardian_name = vals.guardian_name
       }
@@ -224,9 +246,16 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     const id = ctx.newId()
     const row: Rec = { id, hq_id: ctx.hqId, ...spec.defaults, ...vals, ...Object.fromEntries(Object.entries(links).filter(([, v]) => v)) }
     if (c === 'families') {
+      // Opt-in, not opt-out: news by email or text only when the file says so (its opt-in
+      // column, used as given) or HQ confirms the whole file's families have opted in.
       const unsub = r.unsubscribed === true
-      Object.assign(row, { opt_in_email: !unsub, opt_in_sms: !unsub, opt_in_app: !unsub, unsubscribed_at: unsub ? ctx.now : null,
+      const fromFile = typeof r.opt_in_email === 'boolean'
+      const email = !unsub && (fromFile ? r.opt_in_email === true : !!ctx.confirmEmailOptIn)
+      Object.assign(row, { opt_in_email: email, opt_in_sms: !unsub && r.opt_in_sms === true, opt_in_app: !unsub, unsubscribed_at: unsub ? ctx.now : null,
+        email_opt_in_at: email ? ctx.now : null,
+        email_opt_in_source: !email ? null : fromFile ? `Import: the file’s opt-in column (${ctx.fileName ?? 'import'})` : `Import: confirmed by HQ (${ctx.fileName ?? 'import'})`,
         consent_at: vals.consent_data !== undefined || vals.consent_photo !== undefined ? ctx.now : null })
+      if (!unsub && !fromFile) noEmailConsent++
     }
     ops.push({ kind: 'insert', table: spec.table, row })
     pick.push(row as Row)
@@ -447,7 +476,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
   const order = [...IMPACT_SAVE_ORDER.flatMap(c => (c === 'children' ? ['children', 'pack'] : c === 'events' ? ['campaign', 'events'] : c === 'registers' ? ['sessions', 'registers'] : [c]))]
   return {
     tables: order.map(k => tables.get(k)).filter((t): t is PlanTable => !!t),
-    ops, writes, records: IMPACT_SAVE_ORDER.reduce((n, c) => n + records[c].length, 0),
+    ops, writes, noEmailConsent, records: IMPACT_SAVE_ORDER.reduce((n, c) => n + records[c].length, 0),
   }
 }
 

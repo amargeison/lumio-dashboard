@@ -9,10 +9,11 @@ import React, { useState } from 'react'
 import { AlertTriangle, Phone, Mail, UserPlus, ShieldCheck } from 'lucide-react'
 import { Card, SectionTitle, Pill, EmptyState } from './ui'
 import { PersonDetailView, AddCoachModal } from './PersonDetail'
+import { RecordFormModal } from './RecordForms'
 import { TP_RED, TP_DARK, type TpCoach, type TpTenor, type TpPersonDetail } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
 import { InviteButton, useMembers } from './MembersCard'
-import { certText, needsAction, type Certificate } from '@/lib/impact/compliance'
+import { certText, dbsValidNoDate, needsAction, type Certificate } from '@/lib/impact/compliance'
 
 const DBS_PILL: Record<string, { tone: 'green' | 'amber' | 'red' | 'grey'; label: string }> = {
   'valid': { tone: 'green', label: 'DBS VALID' },
@@ -50,12 +51,21 @@ function Avatar({ name, online }: { name: string; online?: boolean }) {
 }
 
 // Live cards only: the demo has no certificates, so it renders nothing here.
+/** The DBS pill, read from the same certificate as the badges and Compliance: a DBS marked
+ *  valid with no renewal date says so, rather than "valid" beside "not recorded". */
+function dbsPill(dbs: keyof typeof DBS_PILL, certificates?: Certificate[]) {
+  if (dbsValidNoDate(dbs, certificates)) return { tone: 'amber' as const, label: 'DBS VALID · NO DATE' }
+  return DBS_PILL[dbs]
+}
+
+// The DBS pill beside these already says the DBS state (from the same certificate), so it isn't repeated here.
 function CertBadges({ certificates }: { certificates?: Certificate[] }) {
   if (!certificates) return null
-  const missing = certificates.filter(c => c.state === 'not recorded').map(c => c.name)
+  const rest = certificates.filter(c => c.name !== 'DBS')
+  const missing = rest.filter(c => c.state === 'not recorded').map(c => c.name)
   return (
     <>
-      {certificates.filter(needsAction).map(c => <Pill key={c.name} tone={c.state === 'expired' ? 'red' : 'amber'}>{certText(c).toUpperCase()}</Pill>)}
+      {rest.filter(needsAction).map(c => <Pill key={c.name} tone={c.state === 'expired' ? 'red' : 'amber'}>{certText(c).toUpperCase()}</Pill>)}
       {missing.length > 0 && <Pill tone="grey">NOT RECORDED: {missing.join(', ').toUpperCase()}</Pill>}
     </>
   )
@@ -76,33 +86,41 @@ function StatsRow({ items }: { items: { label: string; value: string }[] }) {
 
 // ─── COACHES ────────────────────────────────────────────────────────────────
 export function CoachesTab() {
-  const { brand, data } = useImpact()
+  const { brand, data, mode, org } = useImpact()
   const { TP_COACHES, TP_COACH_STATS_ROW, TP_COACH_ATTENTION, COACH_DETAILS } = data
   const logins = useMembers()
   const [filter, setFilter] = useState<'All' | TpCoach['role']>('All')
   const [added, setAdded] = useState<TpCoach[]>([])
   const roster = [...TP_COACHES, ...added]
-  const [selected, setSelected] = useState<TpCoach | null>(null)
+  const [picked, setSelected] = useState<TpCoach | null>(null)
+  const selected = picked ? roster.find(c => c.id === picked.id) ?? picked : null
   const [showAdd, setShowAdd] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
   const coaches = filter === 'All' ? roster : roster.filter(c => c.role === filter)
+  const canEdit = mode === 'live' && !!org?.canEdit
+  const editModal = (editId || (showAdd && canEdit)) && <RecordFormModal cat="coaches" id={editId} onClose={() => { setEditId(null); setShowAdd(false) }} onSaved={() => logins.reload()} />
 
   if (selected) {
     return (
-      <PersonDetailView
-        person={selected}
-        detail={COACH_DETAILS[selected.id] ?? fallbackDetail(selected.name, brand.emailDomain)}
-        kind="coach"
-        onBack={() => setSelected(null)}
-      />
+      <>
+        <PersonDetailView
+          person={selected}
+          detail={COACH_DETAILS[selected.id] ?? fallbackDetail(selected.name, brand.emailDomain)}
+          kind="coach"
+          onBack={() => setSelected(null)}
+          onEdit={canEdit ? () => setEditId(selected.id) : undefined}
+        />
+        {editModal}
+      </>
     )
   }
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -50, marginBottom: 4, position: 'relative', zIndex: 1 }}>
-        <button onClick={() => setShowAdd(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: TP_RED, color: '#fff', border: 'none', borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
+        {(mode !== 'live' || canEdit) && <button onClick={() => setShowAdd(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: TP_RED, color: '#fff', border: 'none', borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
           <UserPlus size={14} /> Add coach
-        </button>
+        </button>}
       </div>
 
       <StatsRow items={TP_COACH_STATS_ROW} />
@@ -143,7 +161,7 @@ export function CoachesTab() {
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-                  <Pill tone={DBS_PILL[c.dbs].tone}>{DBS_PILL[c.dbs].label}</Pill>
+                  <Pill tone={dbsPill(c.dbs, c.certificates).tone}>{dbsPill(c.dbs, c.certificates).label}</Pill>
                   <CertBadges certificates={c.certificates} />
                   {c.specialisms.map(s => <Pill key={s} tone="grey">{s}</Pill>)}
                 </div>
@@ -170,7 +188,8 @@ export function CoachesTab() {
         })}
       </div>
 
-      {showAdd && <AddCoachModal onClose={() => setShowAdd(false)} onAdd={c => setAdded(prev => [...prev, c])} />}
+      {showAdd && mode !== 'live' && <AddCoachModal onClose={() => setShowAdd(false)} onAdd={c => setAdded(prev => [...prev, c])} />}
+      {editModal}
     </div>
   )
 }
@@ -240,7 +259,7 @@ export function TenorsTab() {
                 </div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                   <Pill tone={t.inducted ? 'green' : 'amber'}>{t.inducted ? 'INDUCTED' : 'INDUCTION PENDING'}</Pill>
-                  <Pill tone={DBS_PILL[t.dbs].tone}>{DBS_PILL[t.dbs].label}</Pill>
+                  <Pill tone={dbsPill(t.dbs, t.certificates).tone}>{dbsPill(t.dbs, t.certificates).label}</Pill>
                   <CertBadges certificates={t.certificates} />
                 </div>
                 <div style={{ display: 'flex', gap: 14, marginTop: 10, borderTop: '1px solid #F0EBE5', paddingTop: 10, alignItems: 'center' }}>

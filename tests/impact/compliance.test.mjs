@@ -122,3 +122,34 @@ test('a volunteer’s expired first aid reaches Needs attention', () => {
   assert.deepEqual(d.NEEDS_ATTENTION.map(i => i.text), ['Leah Ferraro · Volunteer · First aid expired 30 Sept 2026'])
   assert.equal(d.HQ_STATS.dbsExpiring, 1)
 })
+
+test('one answer for DBS: marked valid with no renewal date is "valid · no date" on the card and "not recorded" in Compliance', async () => {
+  const C = await import('../../src/lib/impact/compliance.ts')
+  const certs = C.staffCertificates({ dbs_status: 'valid', dbs_expiry: null }, '2026-11-30')
+  assert.equal(certs.find(c => c.name === 'DBS').state, 'not recorded')
+  assert.equal(C.dbsValidNoDate('valid', certs), true)
+  const dated = C.staffCertificates({ dbs_status: 'valid', dbs_expiry: '2028-01-01' }, '2026-11-30')
+  assert.equal(C.dbsValidNoDate('valid', dated), false)
+  assert.equal(C.dbsValidNoDate('missing', certs), false)
+})
+
+test('safeguarding runs out 3 years after the course, and is flagged in Compliance and Needs attention', async () => {
+  const C = await import('../../src/lib/impact/compliance.ts')
+  const sg = d => C.staffCertificates({ dbs_status: 'valid', dbs_expiry: '2028-01-01', first_aid_expiry: '2028-01-01', safeguarding_date: d }, '2026-11-30').find(c => c.name === 'Safeguarding')
+  assert.deepEqual(sg('2025-06-01'), { name: 'Safeguarding', date: '2028-06-01', state: 'ok' })
+  assert.equal(sg('2024-01-10').state, 'expiring', 'runs out 10 Jan 2027: within 60 days')
+  assert.equal(sg('2023-09-01').state, 'expired')
+  assert.equal(sg(null).state, 'not recorded')
+  const items = C.complianceItems([{ id: 's1', name: 'Sam Porter', role: 'Coach', kind: 'coach', certificates: [sg('2023-09-01')] }])
+  assert.match(items[0].text, /Sam Porter · Coach · Safeguarding expired 1 Sept 2026/)
+})
+
+test('the safeguarding renewal period is the org’s setting (default 3 years), in Compliance and Needs attention', async () => {
+  const C = await import('../../src/lib/impact/compliance.ts')
+  const staff = [{ id: 's1', name: 'Sam Porter', role: 'coach', dbs_status: 'valid', dbs_expiry: '2028-01-01', first_aid_expiry: '2028-01-01', safeguarding_date: '2024-06-01' }]
+  const sg = years => C.compliancePeople({ staff, safeguardingYears: years }, '2026-11-30')[0].certificates.find(c => c.name === 'Safeguarding')
+  assert.deepEqual([sg(undefined).date, sg(undefined).state], ['2027-06-01', 'ok'], 'default: 3 years')
+  assert.deepEqual([sg(2).date, sg(2).state], ['2026-06-01', 'expired'], '2 years: it’s overdue')
+  assert.equal(C.complianceItems(C.compliancePeople({ staff, safeguardingYears: 2 }, '2026-11-30'))[0].text, 'Sam Porter · Coach · Safeguarding expired 1 Jun 2026')
+  assert.equal(sg(9).date, '2027-06-01', 'out of range falls back to 3')
+})

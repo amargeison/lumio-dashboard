@@ -33,10 +33,11 @@ test('tokens are long, unique, and only the hash is comparable', () => {
   assert.notEqual(hashInviteToken(a), a)
   assert.equal(hashInviteToken(a), hashInviteToken(a))
 })
-test('the link goes to sign-in with the address filled in', () => {
+test('the link goes to sign-in with the token, never the parent’s email address', () => {
   const u = new URL(inviteLink('https://www.lumiosports.com', 'a+b@c.test', 'tok'))
   assert.equal(u.pathname, '/sports-login')
-  assert.equal(u.searchParams.get('email'), 'a+b@c.test')
+  assert.equal(u.searchParams.get('email'), null)
+  assert.ok(!u.toString().includes('c.test'))
   assert.equal(u.searchParams.get('invite'), 'tok')
 })
 test('the email has one link, says 7 days, and escapes the org name', () => {

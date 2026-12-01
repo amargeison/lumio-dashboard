@@ -6,6 +6,9 @@ import { rateLimit } from '@/lib/rate-limit'
 import { impactReplyTo } from '@/lib/impact/inbound'
 
 import { smsOn, type ImpactOrgSettings } from '@/lib/impact/org'
+import { UNSUB_LABEL } from '@/lib/impact/newsletter'
+import type { Purpose } from '@/lib/impact/comms-consent'
+import { isTestAddress } from '@/lib/impact/comms-consent'
 
 export const runtime = 'nodejs'
 
@@ -27,6 +30,12 @@ export const runtime = 'nodejs'
 //             login can read it, and only once FAMILY_APP_LIVE=on, so anyone else's
 //             result says "saved", never "delivered".
 //   • sms   → Twilio, only when IMPACT_SMS_LIVE=on; otherwise reported per family.
+//
+// Purpose (246): marketing by default (the channel's opt-in, the "Unsubscribe from news"
+// link), or service, with a reason from a fixed list (and a note for "other"): it goes on
+// data consent (a school family's own) and carries "Stop these emails". Every send is
+// recorded as a 'message' in impact_campaigns with its purpose, reason and who sent it;
+// a service message isn't sent unless that record is saved.
 
 const CHANNELS: readonly CommsChannel[] = ['email', 'app', 'sms']
 const MAX_RECIPIENTS = 300
@@ -44,7 +53,9 @@ type Target = { i: number; label: string; family: Family | null; child: ConsentC
 type Outcome = 'sent' | 'filed' | 'failed' | 'refused'
 type Result = { i: number; name: string; channel: CommsChannel; ok: boolean; outcome: Outcome; detail: string; providerId?: string; inviteFamilyId?: string }
 
-const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, consent_photo, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, email_bounced_at'
+const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, consent_photo, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, marketing_unsubscribed_at, data_consent_self_at, source, community_venue_id, email_bounced_at'
+export const SERVICE_REASONS = { cancellation: 'Cancellation', venue_time_change: 'Venue or time change', safety: 'Safety', other: 'Other' } as const
+type ServiceReason = keyof typeof SERVICE_REASONS
 
 // Both reads throw rather than come back short: a consent check run against
 // half the records would pass messages it should stop.
@@ -90,7 +101,12 @@ export async function POST(req: NextRequest) {
   const settings = (org.settings ?? {}) as { org?: string; email?: string }
   const orgName = oneLine(settings.org, 80) || 'Lumio Impact'
 
-  const raw = (await req.json().catch(() => ({}))) as { recipients?: unknown; channels?: unknown; body?: unknown }
+  const raw = (await req.json().catch(() => ({}))) as { recipients?: unknown; channels?: unknown; body?: unknown; purpose?: unknown; reason?: unknown; note?: unknown }
+  const purpose: Purpose = raw.purpose === 'service' ? 'service' : 'marketing'
+  const reason = purpose === 'service' && typeof raw.reason === 'string' && raw.reason in SERVICE_REASONS ? raw.reason as ServiceReason : null
+  const reasonNote = oneLine(raw.note, 300)
+  if (purpose === 'service' && !reason) return NextResponse.json({ error: 'Choose why this is a service message.' }, { status: 400 })
+  if (reason === 'other' && reasonNote.length < 3) return NextResponse.json({ error: 'Say briefly why this is a service message.' }, { status: 400 })
   const recipients = (Array.isArray(raw.recipients) ? raw.recipients : []).filter(r => r && typeof r === 'object') as { familyId?: unknown; childId?: unknown }[]
   const channels = CHANNELS.filter(c => Array.isArray(raw.channels) && (raw.channels as unknown[]).includes(c))
   const body = typeof raw.body === 'string' ? raw.body : ''
@@ -159,13 +175,22 @@ export async function POST(req: NextRequest) {
     if (named) { channels.forEach(c => push(t, c, 'refused', `The message names ${named}, who doesn’t have green photo consent`)); continue }
     const allowed: CommsChannel[] = []
     for (const c of channels) {
-      const block = contactBlock(f, c)
+      const block = contactBlock(f, c, purpose)
       if (block) push(t, c, 'refused', block)
       else allowed.push(c)
     }
     if (allowed.length) open.push({ t, f, channels: allowed })
   }
   const on = (c: CommsChannel) => open.filter(o => o.channels.includes(c))
+
+  // The record of this send: its purpose, the reason a service message is one, who sent it.
+  const { data: record, error: recordErr } = await db.from('impact_campaigns').insert({
+    hq_id: hqId, kind: 'message', name: `${purpose === 'service' ? `Service message: ${SERVICE_REASONS[reason!]}` : 'Message'} (${targets.length} ${targets.length === 1 ? 'family' : 'families'})`.slice(0, 200),
+    channels, body: body.slice(0, 10_000), status: 'sent', sent_at: new Date().toISOString(), purpose,
+    service_reason: reason, service_note: reason ? reasonNote || null : null, sent_by: user.id,
+  }).select('id').single()
+  if (recordErr) console.error('[impact/message/send] record failed', recordErr.message)
+  if (purpose === 'service' && !record) return NextResponse.json({ error: 'This service message couldn’t be recorded, so nothing was sent. Please try again.' }, { status: 503 })
 
   // ── App ────────────────────────────────────────────────────────────────────
   // A failed read leaves the set empty: the result then says "saved", which is the safe side.
@@ -203,13 +228,14 @@ export async function POST(req: NextRequest) {
         if (!to) { push(t, 'email', 'failed', 'No email address on file'); continue }
         if (!looksLikeEmail(to)) { push(t, 'email', 'failed', 'The address on file is not an email address'); continue }
         if (f.email_bounced_at) { push(t, 'email', 'failed', 'Emails to this address bounced — it needs a new email'); continue }
+        if (isTestAddress(to)) { push(t, 'email', 'failed', 'A test address (like example.com): not sent'); continue }
         // Counted per email: one message to every family is hundreds of emails.
         if (!rateLimit(`impact-message-email:${hqId}`, 600, 60 * 60_000).ok) { push(t, 'email', 'failed', 'Hourly email limit reached, send this one again later'); continue }
-        const unsubscribe = `${SITE}/api/impact/unsubscribe?t=${encodeURIComponent(unsubscribeToken(f.id, unsubscribeSecret))}`
+        const unsubscribe = `${SITE}/api/impact/unsubscribe?t=${encodeURIComponent(unsubscribeToken(f.id, unsubscribeSecret))}&k=${purpose === 'service' ? 'all' : 'm'}`
         const html =
           `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#111;white-space:pre-wrap;">${escapeHtml(body)}</div>`
           + `<div style="font-family:Arial,sans-serif;font-size:12px;line-height:1.5;color:#6b7280;margin-top:18px;padding-top:10px;border-top:1px solid #e5e7eb;">`
-          + `Sent by ${escapeHtml(orgName)}.${t.child ? ` This message is about ${escapeHtml(t.child.name.trim())}.` : ''} <a href="${unsubscribe}" style="color:#6b7280;">Unsubscribe</a></div>`
+          + `Sent by ${escapeHtml(orgName)}.${t.child ? ` This message is about ${escapeHtml(t.child.name.trim())}.` : ''} <a href="${unsubscribe}" style="color:#6b7280;">${UNSUB_LABEL[purpose]}</a></div>`
         try {
           const { data, error } = await resend.emails.send({
             from, to, subject, html, replyTo,
@@ -278,6 +304,7 @@ export async function POST(req: NextRequest) {
       status: r.outcome,
       detail: r.detail.slice(0, 500),
       provider_id: r.providerId ?? null,
+      campaign_id: record?.id ?? null,
     }]
   })
   let logged = true

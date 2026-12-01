@@ -78,10 +78,14 @@ export interface LiveRows {
   donations: { campaign_id: string; event_id: string | null; amount_pence: number }[]
   checkins: { children_count: number | null; session_date?: string | null }[]
   // Impact-owned people & places (drafts 213/214) — empty until applied.
-  venues?: { id: string; name: string; address: string | null; postcode: string | null; courts: string | null; surface: string | null; access_notes: string | null; storage_notes: string | null; session_day: string | null; session_time: string | null; inclusive: boolean; external_partner: string | null; external_url: string | null; notes: string | null; capacity?: number | null }[]
+  venues?: { id: string; name: string; address: string | null; postcode: string | null; courts: string | null; surface: string | null; access_notes: string | null; storage_notes: string | null; session_day: string | null; session_time: string | null; inclusive: boolean; external_partner: string | null; external_url: string | null; notes: string | null; capacity?: number | null; status?: 'running' | 'coming_soon' | 'paused' | null; session_minutes?: number | null; town?: string | null }[]
+  /** Settings → Organisation: years a safeguarding course lasts (default 3). */
+  safeguardingYears?: number
+  /** Which coaches run which weekend venues (245). */
+  staffVenues?: { staff_id: string; venue_id: string }[]
   staff?: { id: string; name: string; role: string; qualification: string | null; email: string | null; phone: string | null; availability: string | null; specialisms: string[] | null; dbs_status: string; dbs_number: string | null; dbs_expiry: string | null; safeguarding_date: string | null; first_aid_expiry: string | null; insurance: string | null; notes: string | null }[]
   volunteers?: { id: string; name: string; email: string | null; phone: string | null; venue_id: string | null; inducted: boolean; induction_date: string | null; dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; since: string | null; notes: string | null }[]
-  families?: { id: string; guardian_name: string; email: string | null; phone: string | null; emergency_contact: string | null; consent_data: boolean | null; consent_photo: boolean | null; unsubscribed_at: string | null; resubscribed_at?: string | null; email_bounced_at?: string | null; email_bounce_reason?: string | null; weekend_too?: boolean | null
+  families?: { id: string; guardian_name: string; email: string | null; phone: string | null; emergency_contact: string | null; consent_data: boolean | null; consent_photo: boolean | null; unsubscribed_at: string | null; resubscribed_at?: string | null; marketing_unsubscribed_at?: string | null; opt_in_email?: boolean; email_opt_in_at?: string | null; email_opt_in_source?: string | null; data_consent_self_at?: string | null; email_bounced_at?: string | null; email_bounce_reason?: string | null; weekend_too?: boolean | null
     // 237 — Community
     source?: 'school' | 'community' | 'both' | null; community_venue_id?: string | null; signed_up_at?: string | null; lapsed_at?: string | null; waitlisted_at?: string | null; checkin_code?: string | null; created_at?: string | null }[]
   children?: { id: string; family_id: string | null; name: string; date_of_birth: string | null; year_group: string | null; school_id: string | null; programme_id: string | null; medical_notes: string | null; photo_consent: boolean | null; fee_status: string; gender?: string | null; fsm?: boolean | null; pupil_premium?: boolean | null; stickers: number; send?: boolean | null }[]
@@ -225,7 +229,7 @@ function dbsNow(status: string, expiry: string | null, today: string): TpCoach['
   const { state } = dbsCertificate(status, expiry, today)
   if (state === 'expired') return 'expired'
   if (state === 'expiring') return 'due-soon'
-  return state === 'ok' || status === 'valid' ? 'valid' : 'missing'
+  return state === 'ok' || status === 'valid' ? 'valid' : status === 'pending' ? 'pending' : 'missing'
 }
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0)
 
@@ -246,8 +250,12 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
   data.VENUES = venues.map((v): DemoVenue => {
     const mine = weekend.filter(s => s.venue_id === v.id)
     const last = mine[mine.length - 1]
+    // Last register: the latest weekend session with a confirmed mark ("We're here" taps aren't attendance).
+    const lastTaken = [...mine].reverse().find(x => presentIn([x.id]).length > 0) ?? last
     return { id: v.id, name: v.name, day: v.session_day ?? '', time: v.session_time ?? '', tenors: vols.filter(x => x.venue_id === v.id).length,
-      external: !!v.external_partner, lastCount: last ? presentIn([last.id]).filter(a => a.present).length : undefined }
+      external: !!v.external_partner, lastCount: lastTaken ? presentIn([lastTaken.id]).filter(a => a.present).length : undefined,
+      lastDate: lastTaken?.session_date, status: v.status ?? 'running',
+      coaches: (rows.staffVenues ?? []).filter(x => x.venue_id === v.id).map(x => staff.find(s => s.id === x.staff_id)?.name).filter((n): n is string => !!n) }
   })
   data.VENUE_DETAILS = Object.fromEntries(venues.map(v => {
     const mine = weekend.filter(s => s.venue_id === v.id)
@@ -255,10 +263,15 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
       address: v.address ?? '', postcode: v.postcode ?? '', courts: v.courts ?? '—', surface: v.surface ?? '—',
       access: v.access_notes ?? '—', storage: v.storage_notes ?? '—',
       sessions: v.session_day ? [{ day: v.session_day, time: v.session_time ?? '', type: `Free Community Family Session${v.inclusive ? ' (inclusive)' : ''}` }] : [],
-      leadCoach: staff.find(s => (rows.programmeLinks ?? []).some(p => p.venue_id === v.id && p.lead_staff_id === s.id))?.name ?? '—',
+      leadCoach: [...new Set([...(rows.staffVenues ?? []).filter(x => x.venue_id === v.id).map(x => staff.find(s => s.id === x.staff_id)?.name),
+        staff.find(s => (rows.programmeLinks ?? []).some(p => p.venue_id === v.id && p.lead_staff_id === s.id))?.name].filter(Boolean))].join(', ') || '—',
       tenorTeam: vols.filter(x => x.venue_id === v.id).map(x => x.name), inclusive: v.inclusive,
       ...(v.external_partner ? { external: { partner: v.external_partner, url: v.external_url ?? '#' } } : {}),
-      familiesRegistered: new Set(presentIn(mine.map(s => s.id)).map(a => kids.find(k => k.id === a.child_id)?.family_id).filter(Boolean)).size,
+      // Families who joined this venue (a /join, a walk-in, an import, HQ), and any seen at its registers.
+      familiesRegistered: new Set([
+        ...(rows.families ?? []).filter(f => f.community_venue_id === v.id && !f.waitlisted_at).map(f => f.id),
+        ...presentIn(mine.map(s => s.id)).map(a => kids.find(k => k.id === a.child_id)?.family_id).filter(Boolean),
+      ]).size,
       attendanceTrend: mine.slice(-5).map(s => presentIn([s.id]).filter(a => a.present).length),
       feederSchools: [], kit: '—', notes: v.notes ? [v.notes] : [], nextActions: [],
     }
@@ -274,12 +287,20 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
       specialisms: s.specialisms ?? [], schools: progIds.map(progLabel).filter(Boolean).join(' · ') || 'Unassigned',
       sessionsWeek: sessions.filter(x => x.lead_staff_id === s.id && now - new Date(x.session_date).getTime() < 7 * DAY_MS && new Date(x.session_date).getTime() <= now).length,
       childrenCovered: kids.filter(k => k.programme_id && progIds.includes(k.programme_id)).length,
-      certificates: staffCertificates(s, today) }
+      certificates: staffCertificates(s, today, rows.safeguardingYears) }
   })
   data.COACH_DETAILS = Object.fromEntries(staff.map(s => {
     const d: TpPersonDetail = { email: s.email ?? '', phone: s.phone ?? '', availability: s.availability ?? '—', dbsNumber: s.dbs_number ?? '—',
       dbsIssued: '—', dbsExpiry: fmt(s.dbs_expiry), safeguardingDate: fmt(s.safeguarding_date), firstAid: fmt(s.first_aid_expiry), insurance: s.insurance ?? '—',
-      assignments: (rows.programmeLinks ?? []).filter(p => p.lead_staff_id === s.id).map(p => ({ name: progLabel(p.id) ?? 'Programme', kind: 'school' as const, detail: 'Lead coach' })),
+      // Programmes they lead, weekend venues they run (245), and anything an imported register shows them leading.
+      assignments: [
+        ...(rows.programmeLinks ?? []).filter(p => p.lead_staff_id === s.id).map(p => ({ name: progLabel(p.id) ?? 'Programme', kind: 'school' as const, detail: 'Lead coach' })),
+        ...[...new Set(sessions.filter(x => x.lead_staff_id === s.id && x.programme_id && !(rows.programmeLinks ?? []).some(p => p.id === x.programme_id && p.lead_staff_id === s.id)).map(x => x.programme_id!))]
+          .map(id => ({ name: progLabel(id) ?? 'Programme', kind: 'school' as const, detail: 'Led sessions (from registers)' })),
+        ...(rows.staffVenues ?? []).filter(x => x.staff_id === s.id).map(x => ({ name: venues.find(v => v.id === x.venue_id)?.name ?? 'Venue', kind: 'venue' as const, detail: 'Weekend sessions' })),
+        ...[...new Set(sessions.filter(x => x.lead_staff_id === s.id && x.kind === 'weekend' && x.venue_id && !(rows.staffVenues ?? []).some(v => v.staff_id === s.id && v.venue_id === x.venue_id)).map(x => x.venue_id!))]
+          .map(id => ({ name: venues.find(v => v.id === id)?.name ?? 'Venue', kind: 'venue' as const, detail: 'Led sessions (from registers)' })),
+      ],
       cal: [] }
     return [s.id, d]
   }))
@@ -296,7 +317,7 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
     const { state } = dbsCertificate(v.dbs_status, v.dbs_expiry, today)
     return { id: v.id, name: v.name, venue: venues.find(x => x.id === v.venue_id)?.name ?? 'No venue yet', inducted: v.inducted,
       dbs: state === 'expired' ? 'expired' : state === 'expiring' ? 'due-soon' : v.dbs_status === 'valid' ? 'valid' : v.dbs_status === 'pending' ? 'pending' : 'n/a',
-      sessionsCovered: 0, since: monthYear(v.since), note: v.notes ?? undefined, certificates: volunteerCertificates(v, today) }
+      sessionsCovered: 0, since: monthYear(v.since), note: v.notes ?? undefined, certificates: volunteerCertificates(v, today, rows.safeguardingYears) }
   })
   data.TENOR_DETAILS = Object.fromEntries(vols.map(v => [v.id, {
     email: v.email ?? '', phone: v.phone ?? '', availability: '—', dbsNumber: '—', dbsIssued: '—', dbsExpiry: '—',
@@ -442,7 +463,8 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
   return {
     families: (rows.families ?? []).map(f => ({
       id: f.id, guardian: f.guardian_name, email: f.email, phone: f.phone, consentData: f.consent_data, consentPhoto: f.consent_photo,
-      unsubscribed: !!f.unsubscribed_at, resubscribedAt: f.resubscribed_at ?? null, emailBounced: f.email_bounced_at ? { at: f.email_bounced_at, reason: f.email_bounce_reason ?? null } : null, children: kids.filter(k => k.family_id === f.id).map(child),
+      unsubscribed: !!f.unsubscribed_at, resubscribedAt: f.resubscribed_at ?? null,
+      consent: { stoppedAt: f.unsubscribed_at ?? null, newsOffAt: f.marketing_unsubscribed_at ?? null, emailOptIn: f.opt_in_email === true, emailOptInAt: f.email_opt_in_at ?? null, emailOptInSource: f.email_opt_in_source ?? null, ownConsentAt: f.data_consent_self_at ?? null }, emailBounced: f.email_bounced_at ? { at: f.email_bounced_at, reason: f.email_bounce_reason ?? null } : null, children: kids.filter(k => k.family_id === f.id).map(child),
       hasLogin: logins.has(f.id),
       community: {
         source: f.source ?? null, venueId: f.community_venue_id ?? null, signedUpAt: f.signed_up_at ?? null, lapsedAt: f.lapsed_at ?? null,
@@ -451,6 +473,6 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
       },
     })),
     unlinkedChildren: kids.filter(k => !k.family_id).map(child),
-    community: { visits: weekendVisits(rows), venues: (rows.venues ?? []).map(v => ({ id: v.id, name: v.name, day: v.session_day, time: v.session_time, address: v.address, postcode: v.postcode, capacity: v.capacity ?? null })) },
+    community: { visits: weekendVisits(rows), venues: (rows.venues ?? []).map(v => ({ id: v.id, name: v.name, day: v.session_day, time: v.session_time, address: v.address, postcode: v.postcode, capacity: v.capacity ?? null, status: v.status ?? 'running' })) },
   }
 }

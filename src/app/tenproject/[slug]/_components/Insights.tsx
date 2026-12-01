@@ -15,6 +15,7 @@ import { isoToday } from '@/lib/impact/compliance'
 import { packStats, pounds } from '@/lib/impact/packs'
 import { termOf } from '@/lib/impact/term'
 import { usePackAccess, usePackChildren } from './PackIssue'
+import { moduleOn } from '@/lib/impact/org'
 
 const RED_SOFT = '#F0524F'
 const RED_TINT = '#E8B4B3'
@@ -120,12 +121,13 @@ function PackInsights() {
   )
 }
 
-function LiveInsightsBody({ insights: L, volunteerLabel }: { insights: LiveInsights; volunteerLabel: string }) {
+// volunteersOn: Settings → Modules → Volunteers. Off: no volunteer tile or wording.
+function LiveInsightsBody({ insights: L, volunteerLabel, volunteersOn = true }: { insights: LiveInsights; volunteerLabel: string; volunteersOn?: boolean }) {
   const c = L.compliance
   const th = { padding: '5px 8px 5px 0', whiteSpace: 'nowrap' as const }
   return (<>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-      {L.headline.map(h => (
+      {L.headline.filter(h => volunteersOn || h.label !== 'Volunteers').map(h => (
         <Card key={h.label} style={{ padding: '14px 16px' }}>
           <div style={{ fontSize: 25, fontWeight: 900, color: TP_RED }}>{h.value}</div>
           <div style={{ fontSize: 11, color: '#6B6560', marginTop: 2, fontWeight: 600 }}>{h.label}</div>
@@ -222,7 +224,7 @@ function LiveInsightsBody({ insights: L, volunteerLabel }: { insights: LiveInsig
     </div>
 
     <Card>
-      <SectionTitle sub={`DBS, first aid and safeguarding across coaches and ${volunteerLabel}`}>
+      <SectionTitle sub={volunteersOn ? `DBS, first aid and safeguarding across coaches and ${volunteerLabel}` : 'DBS, first aid and safeguarding across your coaches'}>
         <ShieldCheck size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Compliance & safeguarding
       </SectionTitle>
       {c.need ? <Note text={needNote(c.need)} /> : <>
@@ -305,7 +307,7 @@ export default function Insights() {
         </div>
       </Card>
 
-      {live && <LiveInsightsBody insights={live} volunteerLabel={brand.volunteers.toLowerCase()} />}
+      {live && <LiveInsightsBody insights={live} volunteerLabel={brand.volunteers.toLowerCase()} volunteersOn={moduleOn(ctx.org?.settings, 'tenors')} />}
       {!live && (<>
       {/* Headline tiles */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>

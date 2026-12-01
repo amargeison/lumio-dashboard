@@ -6,6 +6,7 @@ import { serviceDb, senderFor, createInvite, invitesOn, isDryRun } from '@/lib/i
 import { parseJoin, looksLikeABot, venueFull, consentVersionFor } from '@/lib/impact/community'
 import { welcomeEmail, alreadyEmail } from '@/lib/impact/community-email'
 import { brandFor, moduleOn, privacyUrlOf, type ImpactOrgSettings } from '@/lib/impact/org'
+import { isTestAddress } from '@/lib/impact/comms-consent'
 
 export const runtime = 'nodejs'
 
@@ -92,6 +93,7 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
   const sender = senderFor(slug)
   const sendMail = async (to: string, mail: { subject: string; html: string }, attachments?: { filename: string; content: Buffer; contentId: string }[]) => {
     if (!sender.ok || isDryRun()) { log('email not sent', { slug, why: sender.ok ? 'dry run' : sender.error }); return false }
+    if (isTestAddress(to)) { log('email not sent', { slug, why: 'test address' }); return false }
     try {
       const resend = new (await import('resend')).Resend(process.env.RESEND_API_KEY)
       const { error } = await resend.emails.send({ from: `${brand.org.replace(/["<>\\]/g, '')} <${sender.address}>`, to, subject: mail.subject, html: mail.html, ...(attachments ? { attachments } : {}) })
@@ -105,7 +107,7 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
   if (existing?.length) {
     const familyId = existing[0].id as string
     const { data: login } = await db.from('impact_members').select('id').eq('hq_id', hqId).eq('role', 'parent').eq('family_id', familyId).not('accepted_at', 'is', null).is('revoked_at', null).limit(1)
-    let link = `${SITE}/sports-login?email=${encodeURIComponent(j.email)}`, isInvite = false
+    let link = `${SITE}/sports-login`, isInvite = false
     if (!login?.length && invitesOn()) {
       const inv = await createInvite(db, { hqId, userId: hqId, slug, name: brand.org }, { role: 'parent', familyId, email: j.email })
       if (inv.ok) { link = inv.link; isInvite = true }
@@ -120,7 +122,9 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
   const now = new Date().toISOString()
   const { data: fam, error: famErr } = await db.from('tp_families').insert({
     hq_id: hqId, guardian_name: j.guardian, email: j.email, phone: j.phone, consent_data: true, consent_photo: j.consentPhoto, consent_at: now,
-    opt_in_email: j.optInEmail, opt_in_sms: j.optInSms, opt_in_app: true, source: 'community', community_venue_id: venue.id, signed_up_at: now,
+    // Opt-ins exactly as ticked (both start unticked); when and where email opt-in was given is kept with it.
+    opt_in_email: j.optInEmail, opt_in_sms: j.optInSms, opt_in_app: true,
+    ...(j.optInEmail ? { email_opt_in_at: now, email_opt_in_source: `Ticked on the sign-up form (${slug})` } : {}), source: 'community', community_venue_id: venue.id, signed_up_at: now,
     waitlisted_at: waitlisted ? now : null,
   }).select('id, checkin_code').single()
   if (famErr || !fam) { log('family not saved', { slug, error: famErr?.message }); return NextResponse.json({ error: 'Something went wrong saving your details. Please try again.' }, { status: 500 }) }

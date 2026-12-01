@@ -18,7 +18,7 @@ import { quietHours } from '@/lib/impact/comms-settings'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 interface Row { id: string; kind: AutomationKind; enabled: boolean; config: AutomationConfig }
-interface Preview { send: { name: string; step: string; subject: string; body: string }[]; waiting: { name: string; step: string }[]; skipped: { name: string; step: string; reason: string }[] }
+interface Preview { notes?: string[]; send: { name: string; step: string; subject: string; body: string }[]; waiting: { name: string; step: string; because?: 'sent today' | 'another first' }[]; skipped: { name: string; step: string; reason: string }[] }
 
 export function AutomationsTab() {
   const { org } = useImpact()
@@ -157,7 +157,12 @@ function AutomationCard({ kind, row, rows, onSaved }: { kind: AutomationKind; ro
           <div style={{ fontWeight: 900, marginBottom: 4 }}>{preview.send.length ? `${preview.send.length} ${preview.send.length === 1 ? 'family' : 'families'} would get it today${row?.enabled ? '' : ' if it were on'}` : 'Nobody would get it today.'}</div>
           {preview.send.slice(0, 30).map((p, i) => <div key={i} style={{ color: '#5B554F' }}>{p.name} — “{p.subject}”</div>)}
           {preview.send.length > 30 && <div style={{ color: '#8A847E' }}>…and {preview.send.length - 30} more</div>}
-          {preview.waiting.length > 0 && <div style={{ color: '#8A847E', marginTop: 4 }}>{preview.waiting.length} already have another automated message today, so theirs waits.</div>}
+          {(() => { const sent = preview.waiting.filter(x => x.because === 'sent today').length, first = preview.waiting.length - sent
+            return <>
+              {sent > 0 && <div style={{ color: '#8A847E', marginTop: 4 }}>{sent} already had an automated email today, so theirs waits until tomorrow.</div>}
+              {first > 0 && <div style={{ color: '#8A847E', marginTop: 4 }}>{first} will get another automated email first today (one a day), so theirs waits until tomorrow.</div>}
+            </> })()}
+          {!!preview.notes?.length && <div style={{ color: '#7A5200', marginTop: 6 }}>{preview.notes.map(n => <div key={n}>{n}</div>)}</div>}
           {preview.skipped.length > 0 && <div style={{ color: '#8A847E', marginTop: 4 }}>Left out: {preview.skipped.map(s => `${s.name} (${s.reason})`).slice(0, 10).join(', ')}{preview.skipped.length > 10 ? '…' : ''}</div>}
         </div>
       )}

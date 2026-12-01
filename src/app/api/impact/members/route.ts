@@ -9,6 +9,15 @@ const isUuid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{
 
 // Settings → People. Members and invites are closed to browser writes, so the HQ's
 // Revoke and Resend invite come through here, always limited to its own org.
+// The org's own HQ login (the owner): only its address, for Settings → People.
+export async function GET() {
+  const auth = await impactHq('see who has access')
+  if (auth instanceof NextResponse) return auth
+  const admin = serviceDb()
+  const { data } = await admin.auth.admin.getUserById(auth.hqId)
+  return NextResponse.json({ owner: data?.user ? { email: data.user.email ?? null, since: data.user.created_at ?? null } : null })
+}
+
 export async function POST(req: NextRequest) {
   const auth = await impactHq('manage logins')
   if (auth instanceof NextResponse) return auth
@@ -37,7 +46,7 @@ export async function POST(req: NextRequest) {
   if (action === 'resend') {
     if (!isUuid(inviteId)) return NextResponse.json({ error: 'Choose an invite first.' }, { status: 400 })
     const { data: i } = await admin.from('impact_invites').select('role, staff_id, family_id, email, accepted_at').eq('id', inviteId).eq('hq_id', hqId).maybeSingle()
-    if (!i || i.accepted_at || (i.role !== 'parent' && i.role !== 'coach')) return NextResponse.json({ error: 'That invite could not be found.' }, { status: 404 })
+    if (!i || i.accepted_at || !['parent', 'coach', 'hq', 'website'].includes(i.role)) return NextResponse.json({ error: 'That invite could not be found.' }, { status: 404 })
     const name = String((org.settings as { org?: string } | null)?.org ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80) || 'Lumio Impact'
     const r = await sendInvite(admin, { hqId, userId: user.id, slug: org.slug as string, name }, { role: i.role, staffId: i.staff_id ?? undefined, familyId: i.family_id ?? undefined, email: i.email as string })
     if (r.ok) await logSettingsEvent(admin, hqId, user.id, 'people', { action: 'resend invite', role: i.role })

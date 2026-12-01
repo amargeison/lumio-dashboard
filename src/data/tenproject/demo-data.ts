@@ -66,6 +66,10 @@ export interface DemoVenue {
   tenors: number
   external?: boolean // linked venue — books via partner platform
   lastCount?: number
+  /** Live portals: the date of the last register, the venue's status and who runs it. */
+  lastDate?: string
+  status?: 'running' | 'coming_soon' | 'paused'
+  coaches?: string[]
 }
 
 export const VENUES: DemoVenue[] = [
@@ -652,7 +656,7 @@ export interface TpCoach {
   name: string
   role: 'Lead' | 'Coach' | 'Assistant' | 'Apprentice'
   qual: string
-  dbs: 'valid' | 'due-soon' | 'expired' | 'missing'
+  dbs: 'valid' | 'due-soon' | 'expired' | 'missing' | 'pending'
   dbsNote: string
   firstAid: string
   specialisms: string[]

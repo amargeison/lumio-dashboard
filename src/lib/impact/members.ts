@@ -1,7 +1,8 @@
 // Who belongs to an org, in the terms the portal and the Members list use. No
 // database here, so the rules run the same in the browser and the tests.
 
-export type MemberRole = 'coach' | 'parent' | 'school' | 'admin' | 'website'
+/** 'hq' (245): an office user with full HQ rights for one org, invited by HQ. */
+export type MemberRole = 'coach' | 'parent' | 'school' | 'admin' | 'website' | 'hq'
 
 export interface MemberRow {
   id: string; user_id: string; hq_id: string; role: MemberRole
@@ -18,7 +19,7 @@ export const isActive = (m: Pick<MemberRow, 'accepted_at' | 'revoked_at'>) => !!
 
 /** What a membership gives someone at one org's address. Admin comes first, then coach, if they hold two roles. */
 export type PortalAccess = { kind: 'member'; member: MemberRow; otherRole: MemberRole | null } | { kind: 'private' }
-const ORDER: MemberRole[] = ['admin', 'coach', 'parent', 'school', 'website']
+const ORDER: MemberRole[] = ['admin', 'hq', 'coach', 'parent', 'school', 'website']
 export function portalAccess(memberships: MemberRow[], orgHq: string | null, wanted?: string | null): PortalAccess {
   const here = memberships.filter(m => m.hq_id === orgHq && isActive(m)).sort((a, b) => ORDER.indexOf(a.role) - ORDER.indexOf(b.role))
   // ?view= only chooses between roles this person holds.

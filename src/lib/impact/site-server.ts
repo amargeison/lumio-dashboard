@@ -19,6 +19,7 @@ import { currentRelease, listReleases, pruneReleases, removeMediaEverywhere, sit
 import { MEDIA_BUCKET } from './media-server'
 import { siteFormConfig, type SiteFormConfig } from './site-form'
 import { verifiedSender } from './comms-rules'
+import { cleanVenueRow } from './session-time'
 
 export const SITE_COLS = 'id, hq_id, slug, name, colour, note, public_url, noindex, design, contact_fallback, blocked_hosts, portal_links, live_publish_id'
 export interface SiteRow {
@@ -77,7 +78,7 @@ export function renderSiteOf(site: SiteRow, orgSlug: string): RenderSite {
 
 export async function sessionLines(service: SupabaseClient, hqId: string): Promise<SessionLine[]> {
   const { data } = await service.from('tp_venues').select('name, town, session_day, session_time, external_url, status').eq('hq_id', hqId).in('status', ['running', 'coming_soon']).order('name')
-  return (data ?? []).map(v => ({ name: v.name as string, town: (v.town as string | null) ?? null, day: (v.session_day as string | null) ?? null, time: (v.session_time as string | null) ?? null, bookingUrl: (v.external_url as string | null) ?? null, status: v.status as SessionLine['status'] }))
+  return (data ?? []).map(cleanVenueRow).map(v => ({ name: v.name as string, town: (v.town as string | null) ?? null, day: (v.session_day as string | null) ?? null, time: (v.session_time as string | null) ?? null, bookingUrl: (v.external_url as string | null) ?? null, status: v.status as SessionLine['status'] }))
 }
 
 const ukToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())

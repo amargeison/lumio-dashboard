@@ -23,7 +23,7 @@ export default function JoinForm({ page, venue, viaQr }: { page: JoinPage; venue
   const [consentData, setConsentData] = useState(false)
   const [consentPhoto, setConsentPhoto] = useState(false)
   const [consentHealth, setConsentHealth] = useState(false)
-  const [optInEmail, setOptInEmail] = useState(true)
+  const [optInEmail, setOptInEmail] = useState(false)
   const [optInSms, setOptInSms] = useState(false)
   const [website, setWebsite] = useState('')   // hidden: people leave it empty
   const [busy, setBusy] = useState(false)
@@ -121,9 +121,9 @@ export default function JoinForm({ page, venue, viaQr }: { page: JoinPage; venue
         <label style={check}><input type="checkbox" checked={consentPhoto} onChange={e => setConsentPhoto(e.target.checked)} style={{ marginTop: 3, width: 18, height: 18 }} />
           <span>Photos: you may take and share photos of my children at sessions.</span></label>
         <label style={check}><input type="checkbox" checked={optInEmail} onChange={e => setOptInEmail(e.target.checked)} style={{ marginTop: 3, width: 18, height: 18 }} />
-          <span>Email me about sessions and news.</span></label>
+          <span>Email me news and updates (the newsletter). Optional: we’ll always email you about your sessions.</span></label>
         <label style={check}><input type="checkbox" checked={optInSms} disabled={!phone.trim()} onChange={e => setOptInSms(e.target.checked)} style={{ marginTop: 3, width: 18, height: 18 }} />
-          <span>Text me reminders{phone.trim() ? '' : ' (add a mobile number first)'}.</span></label>
+          <span>Text me news and updates{phone.trim() ? '' : ' (add a mobile number first)'}. Optional.</span></label>
       </div>
 
       {error && <p role="alert" style={{ color: RED, fontWeight: 700, fontSize: 14, margin: '10px 0' }}>{error}</p>}

@@ -24,6 +24,7 @@ import { Upload, FileSpreadsheet, CheckCircle, AlertTriangle, Lock, Download, Sp
 import { Card, SectionTitle, Pill } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
+import { MailX } from 'lucide-react'
 import { impactFetch } from '@/lib/impact/org-scope'
 import { readWorkbook, sheetSample, sheetChunks, SPREADSHEET_RE } from '@/lib/import-engine/read-workbook'
 import type { SheetPlan, Rec } from '@/lib/import-engine/records'
@@ -70,15 +71,17 @@ const ACTION_TONE: Record<Action, string> = { new: '#187A3C', updated: '#1F5FA8'
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`
 const n = (x: number) => x.toLocaleString('en-GB')
 
-type Review = { tables: PlanTable[]; writes: number; records: number; key: string }
+type Review = { tables: PlanTable[]; writes: number; records: number; key: string; noEmailConsent?: number }
 
 export default function ImportCard() {
-  const { org, packs } = useImpact()
+  const { org, packs, reload } = useImpact()
   const [phase, setPhase] = useState<'idle' | 'reading' | 'checking' | 'review' | 'saving' | 'done'>('idle')
   const [progress, setProgress] = useState('')
   const [fileName, setFileName] = useState('')
   const [found, setFound] = useState<Found>(emptyFound())
   const [pick, setPick] = useState<Record<string, boolean>>({})
+  // "These families have already opted in to email (I can show this)": sets it on, with the source and date.
+  const [confirmEmail, setConfirmEmail] = useState(false)
   const [skip, setSkip] = useState<Set<Rec>>(new Set())
   const [notes, setNotes] = useState<string[]>([])
   const [aiUsed, setAiUsed] = useState(false)
@@ -176,10 +179,12 @@ export default function ImportCard() {
     if (!review) return
     setPhase('saving'); setError(null); setProgress(`Importing ${n(review.writes)} records…`)
     try {
-      const r = await postJson('/api/impact/import/plan', { mode: 'commit', fileName, key: review.key, records: chosen() }) as unknown as Review
+      const r = await postJson('/api/impact/import/plan', { mode: 'commit', fileName, key: review.key, records: chosen(), confirmEmailOptIn: confirmEmail }) as unknown as Review
       log('imported', { writes: r.writes })
       setDone(r); setPhase('done')
       window.dispatchEvent(new Event('impact-import-changed'))
+      // The portal's figures (Overview, Families…) catch up straight away, no reload needed.
+      reload?.()
     } catch (e) {
       const data = (e as Error & { data?: Record<string, unknown> }).data
       if (data?.changed) { setReview(data as unknown as Review); setStale(false) }
@@ -277,7 +282,24 @@ export default function ImportCard() {
                 {IMPACT_CATEGORY_LABEL[c]} <Pill tone="red">{found[c].length}</Pill>
               </label>
             ))}
+            {/* Made from other records: ticking one leaves out what it comes with. */}
+            {([['sessions', 'Sessions', ['registers']], ['campaign', 'Fundraising campaign', ['events', 'donations']]] as const).filter(([k]) => review.tables.some(t => t.key === k)).map(([k, label, from]) => (
+              <label key={k} title={`Comes with ${from.map(c => IMPACT_CATEGORY_LABEL[c]).join(' and ')}`} style={{ display: 'inline-flex', gap: 5, alignItems: 'center', fontSize: 11, color: TP_DARK, background: '#fff', border: '1px solid #E7E2DC', borderRadius: 8, padding: '4px 8px' }}>
+                <input type="checkbox" checked={from.every(c => pick[c] !== false)} disabled={phase === 'saving'} onChange={e => { setPick(p => ({ ...p, ...Object.fromEntries(from.map(c => [c, e.target.checked])) })); setStale(true) }} />
+                {label} <span style={{ color: '#8A847E' }}>(with {from.map(c => IMPACT_CATEGORY_LABEL[c]).join(' and ')})</span>
+              </label>
+            ))}
           </div>
+
+          {!!review.noEmailConsent && (
+            <div style={{ border: '1px solid #E7E2DC', background: '#fff', borderRadius: 11, padding: '10px 12px', fontSize: 12, color: TP_DARK }}>
+              <div><MailX size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 5, color: '#9A6A0B' }} />{n(review.noEmailConsent)} {review.noEmailConsent === 1 ? 'family has' : 'families have'} no email consent recorded; they won’t get newsletters. (They still get emails about their sessions.)</div>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8, cursor: 'pointer' }}>
+                <input type="checkbox" checked={confirmEmail} disabled={phase === 'saving'} onChange={e => setConfirmEmail(e.target.checked)} style={{ marginTop: 2 }} />
+                <span>These families have already opted in to email (I can show this). <span style={{ color: '#6B6560' }}>Recorded with your file’s name and today’s date.</span></span>
+              </label>
+            </div>
+          )}
 
           {flagged.length > 0 && (
             <div style={{ border: '1px solid #E8CD9A', background: '#FCF8EE', borderRadius: 11, padding: '10px 12px' }}>

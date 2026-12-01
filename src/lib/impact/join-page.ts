@@ -8,6 +8,7 @@ export { privacyUrlOf }
 import { VENUES as DEMO_VENUES } from '@/data/impact/demo-data'
 import { IMPACT_DEMO_BRAND } from '@/data/impact/demo-copy'
 import { joinConsentText, joinHealthConsentText, JOIN_CONSENT_VERSION, COACH_NOTE_MAX } from './community'
+import { formatDayTime } from './session-time'
 
 export interface JoinVenue { id: string; name: string; when: string | null; where: string | null; full: boolean }
 export interface JoinPage {
@@ -19,7 +20,7 @@ export interface JoinPage {
   healthConsentText: string; noteMax: number
 }
 
-const when = (day?: string | null, time?: string | null) => [day, time].filter(Boolean).join(' ') || null
+const when = (day?: string | null, time?: string | null) => formatDayTime(day, time) || null
 
 export async function loadJoinPage(slug: string): Promise<JoinPage | null> {
   if (slug === 'demo') {

@@ -30,5 +30,7 @@ export async function resolvePortal(db: SupabaseClient, slug: string, wanted?: s
   const access = portalAccess((mine.data ?? []) as MemberRow[], hqId, wanted)
   if (access.kind === 'private') return { kind: 'private', email }
   if (access.member.role === 'admin') return { kind: 'hq', user: who, org: found, admin: true }
+  // An office user (245) opens the org as its HQ does: straight in, no role picker.
+  if (access.member.role === 'hq') return { kind: 'hq', user: who, org: found, admin: false }
   return { kind: 'member', user: who, org: found, member: access.member, otherRole: access.otherRole }
 }

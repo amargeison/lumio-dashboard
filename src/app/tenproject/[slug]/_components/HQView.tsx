@@ -1,11 +1,11 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { Heart, AlertCircle, Info, TrendingUp, Users, School, ClipboardList, ShieldCheck, PoundSterling, BarChart3, LayoutDashboard, MapPin, Settings, Send, Share2, Package, Landmark, Target, HeartHandshake } from 'lucide-react'
 import { Card, SectionTitle, Stat, Pill, Thermometer, EmptyState } from './ui'
 import Insights from './Insights'
 import { CoachesTab, TenorsTab } from './PeopleViews'
-import SchoolsTab from './SchoolsTab'
+import SchoolsTab, { SCHOOL_GROUPS } from './SchoolsTab'
 import VenuesTab from './VenuesTab'
 import SettingsTab from './SettingsTab'
 import CommsTab from './CommsTab'
@@ -24,6 +24,8 @@ import { isoToday } from '@/lib/impact/compliance'
 import { lowStockLines, packStats } from '@/lib/impact/packs'
 import { termOf } from '@/lib/impact/term'
 import { usePackAccess, usePackChildren } from './PackIssue'
+import { formatDayTime } from '@/lib/impact/session-time'
+import ImpactGettingStarted from './ImpactGettingStarted'
 
 const STATUS_TONE: Record<string, 'red' | 'green' | 'amber' | 'grey' | 'dark'> = {
   running: 'green',
@@ -69,23 +71,33 @@ export default function HQView({ section, onSectionChange }: {
   const ofSchools = `of ${schoolsTotal} ${schoolsTotal === 1 ? 'school' : 'schools'}`
   const [tab, setTabState] = useState<HqTab>(section ?? 'overview')
   const [openId, setOpenId] = useState<string | undefined>(undefined)
+  const [schoolFilter, setSchoolFilter] = useState<string | undefined>(undefined)
   const controlled = section !== undefined
+  // The section this view moved to itself: the sidebar echoing it back mustn't drop the deep link.
+  const movedTo = useRef<HqTab | null>(null)
 
   useEffect(() => {
-    if (section !== undefined) { setTabState(section); setOpenId(undefined) }
+    if (section === undefined) return
+    setTabState(section)
+    if (movedTo.current !== section) { setOpenId(undefined); setSchoolFilter(undefined) }
+    movedTo.current = null
   }, [section])
 
   function setTab(t: HqTab) {
+    setSchoolFilter(undefined)
     setTabState(t)
     onSectionChange?.(t)
   }
 
-  // Overview sections deep-link into tabs (click a school → that school's page)
-  function goTo(target: HqTab, id?: string) {
+  // Overview sections deep-link into tabs (click a school → that school's page; a tile → its list, filtered)
+  function goTo(target: HqTab, id?: string, filter?: string) {
     setOpenId(id)
+    setSchoolFilter(filter)
     setTabState(target)
+    movedTo.current = target
     onSectionChange?.(target)
   }
+  const tile = (target: HqTab, label: string, filter?: string) => ({ role: 'link' as const, tabIndex: 0, title: `Open ${label}`, onClick: () => goTo(target, undefined, filter), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goTo(target, undefined, filter) } }, style: { cursor: 'pointer', display: 'grid' } })
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -129,7 +141,7 @@ export default function HQView({ section, onSectionChange }: {
       )}
 
       {tab === 'insights' && <Insights />}
-      {tab === 'schools' && <SchoolsTab initialId={openId} />}
+      {tab === 'schools' && <SchoolsTab key={`${openId}|${schoolFilter}`} initialId={openId} initialStatus={schoolFilter} />}
       {tab === 'community' && <CommunityTab />}
       {tab === 'coaches' && <CoachesTab />}
       {tab === 'tenors' && <TenorsTab />}
@@ -144,20 +156,22 @@ export default function HQView({ section, onSectionChange }: {
       {tab === 'settings' && <SettingsTab />}
 
       {tab === 'overview' && (<>
+      {ctx.mode === 'live' && <ImpactGettingStarted onNavigate={t => { if (t === 'website') window.location.href = `/impact/${ctx.org?.slug}/editor`; else goTo(t as HqTab) }} />}
       {/* Programme health stats */}
       {ctx.mode === 'live' ? (
         // At most four across, so seven tiles wrap 4 + 3 instead of squeezing their text.
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(max(130px, calc(25% - 12px)), 1fr))', gap: 12 }}>
-          <Stat label="Children reached this term" value={HQ_STATS.childrenThisTerm ?? 0} accent />
-          <Stat label="Active schools" value={HQ_STATS.schoolsActive ?? 0} sub={ofSchools} />
-          <Stat label="Schools in pipeline" value={HQ_STATS.schoolsPipeline} sub={ofSchools} />
-          <Stat label="Complete / renewal" value={HQ_STATS.schoolsComplete ?? 0} sub={ofSchools} />
-          <Stat label="Weekend visits this term" value={HQ_STATS.weekendVisitsThisTerm} />
+          {/* Each tile opens its page, filtered to what it counts. */}
+          <div {...tile(ctx.org ? 'families' : 'schools', 'Families')}><Stat label="Children reached this term" value={HQ_STATS.childrenThisTerm ?? 0} accent /></div>
+          <div {...tile('schools', 'active schools', SCHOOL_GROUPS.active)}><Stat label="Active schools" value={HQ_STATS.schoolsActive ?? 0} sub={ofSchools} /></div>
+          <div {...tile('schools', 'schools in the pipeline', SCHOOL_GROUPS.pipeline)}><Stat label="Schools in pipeline" value={HQ_STATS.schoolsPipeline} sub={ofSchools} /></div>
+          <div {...tile('schools', 'complete and renewal schools', SCHOOL_GROUPS.complete)}><Stat label="Complete / renewal" value={HQ_STATS.schoolsComplete ?? 0} sub={ofSchools} /></div>
+          <div {...tile('community', 'Community')}><Stat label="Weekend visits this term" value={HQ_STATS.weekendVisitsThisTerm} /></div>
           <button onClick={() => setShowRegisters(v => !v)} disabled={!registers.length} aria-expanded={showRegisters} style={{ all: 'unset', cursor: registers.length ? 'pointer' : 'default', display: 'grid' }}>
             <Stat label="Registers outstanding" value={HQ_STATS.registersOutstanding} accent sub={registers.length ? 'Tap to see them' : undefined} />
           </button>
-          <Stat label="Certificates expiring or expired" value={HQ_STATS.dbsExpiring} />
-          {packTile && <Stat label="Welcome packs issued" value={packTile.issuedThisTerm} sub={`of ${packTile.children} ${packTile.children === 1 ? 'child' : 'children'} this term`} />}
+          <div {...tile('coaches', 'Coaches')}><Stat label="Certificates expiring or expired" value={HQ_STATS.dbsExpiring} /></div>
+          {packTile && <div {...tile('equipment', 'Equipment')}><Stat label="Welcome packs issued" value={packTile.issuedThisTerm} sub={`of ${packTile.children} ${packTile.children === 1 ? 'child' : 'children'} this term`} /></div>}
         </div>
       ) : (
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -288,13 +302,13 @@ export default function HQView({ section, onSectionChange }: {
           <SectionTitle sub={`Community sessions, ${brand.volunteer} cover and last register counts`}>
             <Users size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Weekend venues
           </SectionTitle>
-          {VENUES.length === 0 && <EmptyState compact icon={MapPin} title="No weekend venues yet" sub={`Add a community venue to run free family sessions with ${brand.volunteer} cover and QR check-in.`} />}
+          {VENUES.length === 0 && <EmptyState compact icon={MapPin} title="No weekend venues yet" sub="Add a community venue to run free family sessions." />}
           <div style={{ display: 'grid', gap: 8 }}>
             {VENUES.map(v => (
               <button key={v.id} onClick={() => goTo('venues', v.id)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F7F5F2', border: 'none', borderRadius: 10, padding: '10px 12px', cursor: 'pointer', textAlign: 'left', width: '100%', fontFamily: 'inherit' }}>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: TP_DARK }}>{v.name} {v.external && <Pill tone="grey">LINKED VENUE</Pill>} <span style={{ color: TP_RED, fontWeight: 900, fontSize: 11 }}>→</span></div>
-                  <div style={{ fontSize: 11.5, color: '#6B6560' }}>{v.day} {v.time} · {v.tenors} {brand.volunteers}</div>
+                  <div style={{ fontSize: 11.5, color: '#6B6560' }}>{[formatDayTime(v.day, v.time), moduleOn(ctx.org?.settings, 'tenors') || ctx.mode !== 'live' ? `${v.tenors} ${brand.volunteers}` : null, ctx.mode === 'live' && v.status && v.status !== 'running' ? (v.status === 'paused' ? 'paused' : 'coming soon') : null].filter(Boolean).join(' · ')}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: 17, fontWeight: 900, color: TP_RED }}>{v.lastCount}</div>

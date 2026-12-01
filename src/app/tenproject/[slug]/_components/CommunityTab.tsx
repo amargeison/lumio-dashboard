@@ -24,6 +24,7 @@ import { termOf } from '@/lib/impact/term'
 import { privacyUrlOf, moduleOn } from '@/lib/impact/org'
 import { VENUES as DEMO_VENUES } from '@/data/impact/demo-data'
 import { DEMO_COMMUNITY, DEMO_COMMUNITY_CAPACITY } from '@/data/impact/demo-community'
+import { formatDayTime } from '@/lib/impact/session-time'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
@@ -166,15 +167,16 @@ export default function CommunityTab() {
           const dates = [...new Set(model.visits.filter(x => x.venueId === v.id).map(x => x.date))].sort()
           const last = dates[dates.length - 1]
           const lastCount = last ? new Set(model.visits.filter(x => x.venueId === v.id && x.date === last).map(x => x.familyId)).size : 0
-          const next = nextDateFor(v.day, today)
+          const running = (v.status ?? 'running') === 'running'
+          const next = running ? nextDateFor(v.day, today) : null
           return (
             <Card key={v.id} style={{ padding: '13px 14px' }}>
-              <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK }}><MapPin size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 4 }} />{v.name}</div>
-              <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 2 }}>{[v.day, v.time].filter(Boolean).join(' ') || 'No day set'}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK }}><MapPin size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 4 }} />{v.name}{!running && <span style={{ marginLeft: 6 }}><Pill tone={v.status === 'paused' ? 'grey' : 'amber'}>{v.status === 'paused' ? 'PAUSED' : 'COMING SOON'}</Pill></span>}</div>
+              <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 2 }}>{formatDayTime(v.day, v.time) || 'No day set'}</div>
               <div style={{ fontSize: 11.5, color: TP_DARK, marginTop: 8, display: 'grid', gap: 2 }}>
                 <span><b>{n(fams)}</b> famil{fams === 1 ? 'y' : 'ies'}{v.capacity ? ` of ${n(v.capacity)}` : ''}{v.capacity && fams >= v.capacity ? ' — full' : ''}</span>
                 <span>Last session: {last ? `${nice(last)}, ${n(lastCount)} famil${lastCount === 1 ? 'y' : 'ies'}` : 'none yet'}</span>
-                <span>Next: {next ? nice(next) : '—'}</span>
+                {running ? <span>Next: {next ? nice(next) : '—'}</span> : <span>{v.status === 'paused' ? 'Paused: no sessions for now' : 'Coming soon: no dates yet'}</span>}
               </div>
               <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                 {qrOn && <button style={{ ...buttonSecondary, padding: '6px 10px', fontSize: 11.5 }} onClick={() => setPoster(v)}><Printer size={12} /> Print QR poster</button>}
@@ -338,7 +340,7 @@ function PosterModal({ venue, org, url, onClose }: { venue: CommunityVenue; org:
     if (!w) return
     const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
     w.document.write(`<!doctype html><html><head><title>${esc(venue.name)} — join</title><style>body{font-family:Arial,sans-serif;text-align:center;padding:40px;color:#111}h1{font-size:40px;margin:0 0 8px}p{font-size:22px;margin:6px 0}svg{width:360px;height:360px;margin:24px auto;display:block}</style></head><body>`
-      + `<h1>${esc(org)} weekend sessions</h1><p><b>${esc(venue.name)}</b>${venue.day || venue.time ? ` · ${esc([venue.day, venue.time].filter(Boolean).join(' '))}` : ''}</p>`
+      + `<h1>${esc(org)} weekend sessions</h1><p><b>${esc(venue.name)}</b>${venue.day || venue.time ? ` · ${esc(formatDayTime(venue.day, venue.time))}` : ''}</p>`
       + `${svg}<p>Scan to sign your family up — free, and it takes a minute.</p><p style="font-size:14px;color:#555">${esc(url)}</p>`
       + `<script>setTimeout(function(){window.print()},300)</script></body></html>`)
     w.document.close()

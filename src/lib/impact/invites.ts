@@ -3,16 +3,21 @@
 
 import { createHash, randomBytes } from 'node:crypto'
 
-export type InviteRole = 'coach' | 'parent'
+/** 'hq': an office user (full HQ rights); 'website': the Website editor only. */
+export type InviteRole = 'coach' | 'parent' | 'hq' | 'website'
 
 export const INVITE_HOURLY_LIMIT = 50
 
 export const newInviteToken = () => randomBytes(32).toString('base64url')
 export const hashInviteToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
-/** One link: the sign-in page, with the address filled in and the token to exchange. */
-export const inviteLink = (site: string, email: string, token: string) =>
-  `${site}/sports-login?email=${encodeURIComponent(email)}&invite=${encodeURIComponent(token)}`
+/**
+ * One link: the sign-in page with the token to exchange. The address is NOT in it (links
+ * get forwarded, logged and shared): the person types it, and the database checks it's
+ * the one the invite was sent to.
+ */
+export const inviteLink = (site: string, _email: string, token: string) =>
+  `${site}/sports-login?invite=${encodeURIComponent(token)}`
 
 /** How many more invites this org may send in the current hour. */
 export const invitesLeft = (sentThisHour: number) => Math.max(0, INVITE_HOURLY_LIMIT - sentThisHour)
@@ -21,8 +26,9 @@ const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
 export function inviteEmail(o: { org: string; role: InviteRole; link: string }) {
   const org = escapeHtml(o.org)
-  const what = o.role === 'parent'
-    ? 'your family’s sessions, progress and messages'
+  const what = o.role === 'parent' ? 'your family’s sessions, progress and messages'
+    : o.role === 'hq' ? 'the organisation’s portal, with full HQ access'
+    : o.role === 'website' ? 'and edit the organisation’s website'
     : 'your sessions and registers'
   return {
     subject: `Your ${o.org} login`,

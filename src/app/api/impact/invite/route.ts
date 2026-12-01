@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
   if (!org) return NextResponse.json({ error: 'This login isn’t linked to an organisation yet.' }, { status: 403 })
   if (!invitesOn()) return NextResponse.json({ error: 'Invites aren’t switched on yet.' }, { status: 503 })
   const admin = serviceDb()
-  const raw = (await req.json().catch(() => ({}))) as { role?: unknown; targetId?: unknown; bulk?: unknown; familyIds?: unknown }
+  const raw = (await req.json().catch(() => ({}))) as { role?: unknown; targetId?: unknown; bulk?: unknown; familyIds?: unknown; email?: unknown }
 
   // Every family with an email and no login (or only those named in familyIds, e.g. a
   // Community list), up to what's left of this hour.
@@ -61,6 +61,17 @@ export async function POST(req: NextRequest) {
     }
     if (sent || failed) await logSettingsEvent(admin, org.hqId, org.userId, 'people', { action: 'invite families', sent, failed })
     return NextResponse.json({ sent, failed, left: eligible.length - batch.length, ...(links.length ? { links } : {}) })
+  }
+
+  // An office user (full HQ rights) or a website editor: invited by address; no record behind them.
+  if (raw.role === 'hq' || raw.role === 'website') {
+    const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase().slice(0, 320) : ''
+    if (!looksLikeEmail(email)) return NextResponse.json({ error: 'Enter their email address.' }, { status: 400 })
+    const { data: have } = await admin.from('impact_members').select('id').eq('hq_id', org.hqId).eq('role', raw.role).ilike('invited_email', email).not('accepted_at', 'is', null).is('revoked_at', null).limit(1)
+    if (have?.length) return NextResponse.json({ error: raw.role === 'hq' ? 'They already have an office login.' : 'They’re already a website editor.' }, { status: 409 })
+    const r = await sendInvite(admin, org, { role: raw.role, email })
+    if (r.ok) await logSettingsEvent(admin, org.hqId, org.userId, 'people', { action: 'invite', role: raw.role })
+    return r.ok ? NextResponse.json({ ok: true, ...(r.link ? { link: r.link } : {}) }) : NextResponse.json({ error: r.error }, { status: r.status })
   }
 
   if (!isUuid(raw.targetId)) return NextResponse.json({ error: 'Choose who to invite first.' }, { status: 400 })

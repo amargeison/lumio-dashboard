@@ -112,6 +112,8 @@ export interface ImpactFamily {
   consentData: boolean | null; consentPhoto: boolean | null; unsubscribed: boolean; resubscribedAt?: string | null; children: ImpactChild[]
   /** An accepted parent login. */
   hasLogin?: boolean
+  /** Consent record (246): "Stop these emails" and the newsletter unsubscribe with their dates, email opt-in, the parent's own data consent. */
+  consent?: { stoppedAt: string | null; newsOffAt: string | null; emailOptIn: boolean; emailOptInAt: string | null; emailOptInSource: string | null; ownConsentAt: string | null }
   /** Emails to this address bounced (migration 238): "needs a new email" until it is changed. */
   emailBounced?: { at: string; reason: string | null } | null
   /** Weekend Community (migration 237). */
@@ -123,7 +125,7 @@ export interface ImpactFamilyCommunity {
   /** A school family who said they'll come to weekend sessions too (migration 239; "TENOR" on Ten Project's old forms). */
   weekendToo?: boolean
 }
-export interface CommunityVenue { id: string; name: string; day: string | null; time: string | null; address: string | null; postcode: string | null; capacity: number | null }
+export interface CommunityVenue { id: string; name: string; day: string | null; time: string | null; address: string | null; postcode: string | null; capacity: number | null; status?: 'running' | 'coming_soon' | 'paused' | null }
 export interface ImpactCpd { id: string; school_id: string; staff_name: string; course: string; cpd_date: string | null; provider: string | null; notes: string | null }
 export interface ImpactPeople {
   families: ImpactFamily[]; unlinkedChildren: ImpactChild[]

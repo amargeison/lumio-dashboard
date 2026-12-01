@@ -5,11 +5,12 @@
 // An audience is who the message is FOR. Whether each of them can be REACHED on a
 // channel is a second step (reachability), in this order, each family counted once,
 // under the first reason that applies:
-//   unsubscribed → no consent (consent_data not true) → opted out of the channel →
-//   no email / no mobile → email bounced ("needs a new email")
+//   unsubscribed → no consent (consent_data not true) → no consent from the parent
+//   themselves (service email to a school family) → opted out of the channel (marketing)
+//   → no email / no mobile → email bounced ("needs a new email")
 // Unknown is never yes: only consent_data === true and an opt-in === true pass.
 
-import { contactBlock, toE164, type CommsChannel } from './comms-consent'
+import { contactBlock, toE164, OWN_CONSENT_BLOCK, type CommsChannel, type Purpose } from './comms-consent'
 import { termOf } from './term'
 
 export type AudienceKind =
@@ -22,6 +23,7 @@ export interface AudienceFamily {
   id: string; guardian_name: string; email: string | null; phone: string | null
   consent_data: boolean | null; opt_in_email: boolean; opt_in_sms: boolean; opt_in_app: boolean
   unsubscribed_at: string | null; email_bounced_at?: string | null
+  marketing_unsubscribed_at?: string | null; data_consent_self_at?: string | null
   source?: string | null; community_venue_id?: string | null
   created_at?: string | null; signed_up_at?: string | null; lapsed_at?: string | null; waitlisted_at?: string | null
 }
@@ -94,13 +96,14 @@ export function audienceMembers(a: Audience, data: AudienceData, today: string):
   return data.families.filter(test).sort((x, y) => x.guardian_name.localeCompare(y.guardian_name))
 }
 
-export type SkipReason = 'unsubscribed' | 'no consent' | 'opted out' | 'no email' | 'no mobile' | 'email bounced'
+export type SkipReason = 'unsubscribed' | 'no consent' | 'no parent consent' | 'opted out' | 'no email' | 'no mobile' | 'email bounced'
 
-/** Why this family can't be reached on this channel, or null when it can. */
-export function skipReason(f: AudienceFamily, channel: CommsChannel): SkipReason | null {
-  const block = contactBlock({ ...f, consent_photo: null }, channel)
+/** Why this family can't be reached on this channel for this purpose, or null when it can. */
+export function skipReason(f: AudienceFamily, channel: CommsChannel, purpose: Purpose = 'marketing', ownConsent = false): SkipReason | null {
+  const block = contactBlock({ ...f, consent_photo: null }, channel, purpose, ownConsent)
   if (block === 'Unsubscribed') return 'unsubscribed'
   if (block === 'No contact consent on record') return 'no consent'
+  if (block === OWN_CONSENT_BLOCK) return 'no parent consent'
   if (block) return 'opted out'
   if (channel === 'email') {
     if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test((f.email ?? '').trim())) return 'no email'
@@ -112,17 +115,18 @@ export function skipReason(f: AudienceFamily, channel: CommsChannel): SkipReason
 
 export interface Reach {
   total: number; reachable: number
-  noConsent: number; unsubscribed: number; optedOut: number; noAddress: number; bounced: number
+  noConsent: number; noOwnConsent: number; unsubscribed: number; optedOut: number; noAddress: number; bounced: number
   reachableIds: string[]
 }
 
-export function reachability(families: AudienceFamily[], channel: CommsChannel): Reach {
-  const r: Reach = { total: families.length, reachable: 0, noConsent: 0, unsubscribed: 0, optedOut: 0, noAddress: 0, bounced: 0, reachableIds: [] }
+export function reachability(families: AudienceFamily[], channel: CommsChannel, purpose: Purpose = 'marketing'): Reach {
+  const r: Reach = { total: families.length, reachable: 0, noConsent: 0, noOwnConsent: 0, unsubscribed: 0, optedOut: 0, noAddress: 0, bounced: 0, reachableIds: [] }
   for (const f of families) {
-    const why = skipReason(f, channel)
+    const why = skipReason(f, channel, purpose)
     if (!why) { r.reachable++; r.reachableIds.push(f.id) }
     else if (why === 'unsubscribed') r.unsubscribed++
     else if (why === 'no consent') r.noConsent++
+    else if (why === 'no parent consent') r.noOwnConsent++
     else if (why === 'opted out') r.optedOut++
     else if (why === 'email bounced') r.bounced++
     else r.noAddress++
@@ -134,6 +138,7 @@ export function reachability(families: AudienceFamily[], channel: CommsChannel):
 export function reachLine(r: Reach, channel: CommsChannel = 'email'): string {
   const parts = [
     r.noConsent && `${r.noConsent} ${r.noConsent === 1 ? 'has' : 'have'} no consent`,
+    r.noOwnConsent && `${r.noOwnConsent} ${r.noOwnConsent === 1 ? 'needs' : 'need'} the parent’s own consent`,
     r.unsubscribed && `${r.unsubscribed} unsubscribed`,
     r.optedOut && `${r.optedOut} opted out of ${channel === 'sms' ? 'texts' : channel === 'app' ? 'the app' : 'email'}`,
     r.noAddress && `${r.noAddress} no ${channel === 'sms' ? 'mobile' : 'email'}`,

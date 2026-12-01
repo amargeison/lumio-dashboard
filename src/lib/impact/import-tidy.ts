@@ -96,6 +96,7 @@ export function communityRecords(rows: Rec[]): Pick<Found, 'families' | 'childre
       const fam = cleanRecord(IMPACT_IMPORT_SCHEMA, 'families', {
         guardian_name: r.guardian_name ?? `Parent/carer of ${child.name}`, email: r.email, phone: r.phone,
         consent_data: yesNo(r.consent_data), consent_photo: yesNo(r.consent_photo), weekend_venue: venue,
+        opt_in_email: yesNo(r.opt_in_email), opt_in_sms: yesNo(r.opt_in_sms),
       })
       if (fam) families.push(fam)
     }

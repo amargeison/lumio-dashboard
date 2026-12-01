@@ -16,7 +16,7 @@ import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 9px', fontSize: 11 }
 const TONE: Record<MemberStatus, 'green' | 'amber' | 'grey' | 'red'> = { active: 'green', invited: 'amber', expired: 'red', revoked: 'grey' }
-const ROLE_LABEL = { coach: 'Coach', parent: 'Parent', school: 'School', admin: 'Lumio admin', website: 'Website editor' }
+const ROLE_LABEL = { coach: 'Coach', parent: 'Parent', school: 'School', admin: 'Lumio admin', website: 'Website editor', hq: 'Office (HQ)' }
 
 async function post(path: string, body: unknown): Promise<Record<string, unknown>> {
   const res = await impactFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -119,8 +119,8 @@ export function BulkInvite({ families, lines, onDone }: {
 }
 
 // Settings → People.
-const ROLE_ORDER = ['admin', 'coach', 'parent', 'school', 'website'] as const
-const GROUP_LABEL = { admin: 'Lumio admins', coach: 'Coaches', parent: 'Parents', school: 'Schools', website: 'Website editors' }
+const ROLE_ORDER = ['admin', 'hq', 'website', 'coach', 'parent', 'school'] as const
+const GROUP_LABEL = { admin: 'Lumio admins', hq: 'Office users (full HQ access)', coach: 'Coaches', parent: 'Parents', school: 'Schools', website: 'Website editors' }
 
 export default function MembersCard() {
   const { actingAsAdmin } = useImpact()
@@ -138,9 +138,10 @@ export default function MembersCard() {
 
   return (
     <Card>
-      <SectionTitle sub="Coaches and parents who can sign in. Invite people from the Families and Coaches tabs.">
-        <UserCheck size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />People
+      <SectionTitle sub="Everyone who can sign in. Invite office users and website editors here; coaches and parents from the Coaches and Families tabs.">
+        <UserCheck size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />People and access
       </SectionTitle>
+      <OfficeAccess onInvited={reload} />
       {actingAsAdmin && <div style={{ fontSize: 12, color: TP_DARK, background: '#F7F5F2', borderRadius: 9, padding: '8px 11px', marginBottom: 10 }}>You’re signed in as a Lumio admin, acting with this organisation’s HQ rights.</div>}
       {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginBottom: 8 }}>{err}</div>}
       {loaded && !lines.length && <EmptyState compact icon={UserCheck} title="No logins yet" sub="Invite a parent from Families, or a coach from Coaches." />}
@@ -173,5 +174,42 @@ export default function MembersCard() {
         </div>
       )}
     </Card>
+  )
+}
+
+/** The org's own HQ login, and invites for office users (full HQ access) and website editors. Logged. */
+function OfficeAccess({ onInvited }: { onInvited: () => Promise<void> | void }) {
+  const [owner, setOwner] = useState<{ email: string | null; since: string | null } | null>(null)
+  const [role, setRole] = useState<'hq' | 'website'>('hq')
+  const [email, setEmail] = useState('')
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    impactFetch('/api/impact/members').then(r => r.json()).then(d => setOwner((d as { owner?: { email: string | null; since: string | null } | null }).owner ?? null)).catch(() => {})
+  }, [])
+  async function invite() {
+    setBusy(true); setNote(null)
+    try {
+      await post('/api/impact/invite', { role, email })
+      setNote({ ok: true, text: `Invite sent to ${email.trim()}. It works once and lasts 7 days.` }); setEmail('')
+      await onInvited()
+    } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : 'The invite couldn’t be sent.' }) }
+    setBusy(false)
+  }
+  return (
+    <div style={{ background: '#F7F5F2', borderRadius: 10, padding: '10px 12px', marginBottom: 12, display: 'grid', gap: 8, fontSize: 12, color: TP_DARK }}>
+      <div style={{ fontSize: 10.5, fontWeight: 900, letterSpacing: 0.4, color: '#8A847E' }}>HQ LOGIN</div>
+      <div>{owner?.email ?? '…'} <span style={{ color: '#8A847E' }}>· the organisation’s own login{owner?.since ? `, since ${new Date(owner.since).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}` : ''}</span></div>
+      <form onSubmit={e => { e.preventDefault(); invite() }} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
+        <label style={{ fontWeight: 800 }} htmlFor="oa-role">Invite</label>
+        <select id="oa-role" value={role} onChange={e => setRole(e.target.value as 'hq' | 'website')} style={{ border: '1px solid #E7E2DC', borderRadius: 8, padding: '6px 8px', fontSize: 12, background: '#fff', color: TP_DARK, fontFamily: 'inherit' }}>
+          <option value="hq">an office user (full HQ access)</option>
+          <option value="website">a website editor</option>
+        </select>
+        <input aria-label="Their email" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="their email address" style={{ flex: 1, minWidth: 180, border: '1px solid #E7E2DC', borderRadius: 8, padding: '6px 8px', fontSize: 12, background: '#fff', color: TP_DARK, fontFamily: 'inherit' }} />
+        <button type="submit" disabled={busy || !email.trim()} style={{ ...small, background: TP_RED, color: '#fff', border: 'none', opacity: busy || !email.trim() ? 0.6 : 1 }}><Mail size={12} /> {busy ? 'Sending…' : 'Send invite'}</button>
+      </form>
+      {note && <div role={note.ok ? 'status' : 'alert'} style={{ fontSize: 11.5, color: note.ok ? '#187A3C' : TP_RED }}>{note.text}</div>}
+    </div>
   )
 }

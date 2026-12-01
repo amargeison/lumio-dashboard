@@ -5,6 +5,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { LiveRows } from './live-context'
 import type { PackPayment } from './packs'
+import { cleanVenueRow } from './session-time'
 
 export interface CoachChild {
   id: string; family_id: string | null; programme_id: string | null; school_id: string | null
@@ -41,7 +42,7 @@ export function coachRows(home: CoachHome): LiveRows {
     schools: home.schools as unknown as LiveRows['schools'],
     programmes: home.programmes.map(p => ({ id: p.id, school_id: p.school_id, term_label: p.term_label, year_groups: p.year_groups, current_week: p.current_week, status: p.status, cost_pence: null })),
     programmeLinks: home.programmes.map(p => ({ id: p.id, lead_staff_id: p.lead_staff_id, venue_id: p.venue_id })),
-    venues: home.venues.map(v => ({ ...v, inclusive: false, external_partner: null, external_url: null, notes: null })),
+    venues: home.venues.map(v => ({ ...cleanVenueRow(v), inclusive: false, external_partner: null, external_url: null, notes: null })),
     campaigns: [], events: [], donations: [], checkins: [],
     children: home.children.map(c => ({
       id: c.id, family_id: c.family_id, name: c.name, date_of_birth: null, year_group: c.year_group, school_id: c.school_id,

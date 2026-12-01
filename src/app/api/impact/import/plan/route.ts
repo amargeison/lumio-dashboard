@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
   if (Number(req.headers.get('content-length') ?? 0) > MAX_IMPORT_BYTES * 2) {
     return NextResponse.json({ error: 'That’s more than one import can take. Split the file into smaller ones (up to 5,000 rows each).' }, { status: 413 })
   }
-  const body = await req.json().catch(() => null) as { fileName?: string; records?: Record<string, Rec[]>; mode?: string; key?: string } | null
+  const body = await req.json().catch(() => null) as { fileName?: string; records?: Record<string, Rec[]>; mode?: string; key?: string; confirmEmailOptIn?: boolean } | null
   if (!body || typeof body.records !== 'object' || !body.records) return NextResponse.json({ error: 'Nothing to import was sent. Choose the file again.' }, { status: 400 })
   const sent = countRecords(body.records)
   if (sent > MAX_IMPORT_ROWS) {
@@ -38,11 +38,11 @@ export async function POST(req: NextRequest) {
     const records = cleanForPlan(body.records)
     const existing = await loadExisting(hq.db, hq.hqId)
     const now = new Date().toISOString()
-    const plan = planImport(records, existing, { hqId: hq.hqId, userId: hq.user.id, newId: randomUUID, now, today: now.slice(0, 10) })
+    const plan = planImport(records, existing, { hqId: hq.hqId, userId: hq.user.id, newId: randomUUID, now, today: now.slice(0, 10), fileName, confirmEmailOptIn: body.confirmEmailOptIn === true })
     const counts = planCounts(plan)
     const key = keyOf(counts)
     trace(`${mode} planned`, { hqId: hq.hqId, writes: plan.writes, ops: plan.ops.length, key })
-    if (mode === 'review') return NextResponse.json({ tables: plan.tables, writes: plan.writes, records: plan.records, key })
+    if (mode === 'review') return NextResponse.json({ tables: plan.tables, writes: plan.writes, records: plan.records, noEmailConsent: plan.noEmailConsent, key })
 
     if (body.key !== key) {
       trace('commit refused: plan changed', { hqId: hq.hqId, reviewed: body.key, now: key })

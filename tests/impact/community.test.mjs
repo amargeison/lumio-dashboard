@@ -3,6 +3,7 @@
 // Overview, Insights and readiness. The routes and RLS are in scripts/impact-community-test.mjs.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import './brackenmoor.mjs'   // registers the @/ import hooks
 
 const C = await import('../../src/lib/impact/community.ts')
@@ -180,4 +181,14 @@ test('families carry their Community details and login', () => {
   assert.equal(p.families[0].hasLogin, true)
   assert.deepEqual([p.families[0].community.venueId, p.families[0].community.checkinCode], ['v1', 'KZGRJJQ48HHT'])
   assert.equal(p.community.venues[0].capacity, 40)
+})
+
+test('/join opt-ins: unticked unless the parent ticks them (blocker 4)', () => {
+  const src = readFileSync(new URL('../../src/app/impact/[slug]/join/JoinForm.tsx', import.meta.url), 'utf8')
+  assert.match(src, /const \[optInEmail, setOptInEmail\] = useState\(false\)/)
+  assert.match(src, /const \[optInSms, setOptInSms\] = useState\(false\)/)
+  const r = C.parseJoin(form({ optInEmail: undefined, optInSms: undefined }), [V], TODAY)
+  assert.deepEqual([r.value.optInEmail, r.value.optInSms], [false, false])
+  const s = C.parseJoin(form({ optInEmail: 'yes' }), [V], TODAY)
+  assert.equal(s.value.optInEmail, false, 'only a real tick (true) counts')
 })

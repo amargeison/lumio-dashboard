@@ -149,7 +149,7 @@ function ParentPreview({ fullScreen = false }: { fullScreen?: boolean }) {
   return (
     <div style={{ display: 'grid', gap: 10, justifyItems: 'center' }}>
       <div style={{ width: '100%', maxWidth: 560, background: '#FCF8EE', border: '1px solid #E8CD9A', borderRadius: 11, padding: '10px 12px', fontSize: 11.5, color: '#6B5A2E' }}>
-        <strong>Preview of what this family sees</strong> — not a live parent login. Parents get their own sign-in in a later phase; nothing here can be changed from this view.
+        <strong>Preview of what this family sees</strong>: not a live parent login. Nothing here can be changed from this view.
         {families.length > 0 && (
           <select value={fam?.id ?? ''} onChange={e => setFamilyId(e.target.value)} style={{ display: 'block', marginTop: 8, width: '100%', border: '1px solid #E7E2DC', borderRadius: 8, padding: '7px 9px', fontSize: 12, background: '#fff', color: TP_DARK }}>
             {families.map(f => <option key={f.id} value={f.id}>{f.guardian} — {f.children.map(c => c.name.split(' ')[0]).join(' & ')}</option>)}
@@ -170,7 +170,9 @@ function headerFor(role: Role, section: string, titles: Record<Role, { title: st
   return h ?? titles[role]
 }
 
-function ImpactPortalInner({ session, slug, onSignOut, lockTo, switchTo }: { session: SportsDemoSession; slug: string; onSignOut?: () => void; lockTo?: Role; switchTo?: string }) {
+function ImpactPortalInner({ session, slug, onSignOut, lockTo, switchTo, startAs }: { session: SportsDemoSession; slug: string; onSignOut?: () => void; lockTo?: Role; switchTo?: string
+  /** Where a signed-in HQ lands: straight in, no role picker (that's for admins acting as an org, and the demo). */
+  startAs?: Role }) {
   const { brand, copy, mode, org } = useImpact()
   // Per-org modules (Settings → Modules). Off = gone from the sidebar, and a
   // role view whose module is off (School / Coach / volunteer) is hidden too.
@@ -184,7 +186,7 @@ function ImpactPortalInner({ session, slug, onSignOut, lockTo, switchTo }: { ses
   const ROLE_TITLES = roleTitlesFor(brand, copy)
   // Role starts unset so the programme's role picker still fronts the portal,
   // exactly as it did behind the PIN.
-  const [role, setRole] = useState<Role | null>(lockTo ?? null)
+  const [role, setRole] = useState<Role | null>(lockTo ?? startAs ?? null)
   const [lockedRole, setLockedRole] = useState<Role | null>(lockTo ?? null)
   const [isMobile, setIsMobile] = useState(false)
   // Sidebar-driven sections per role (tennis-portal pattern)
@@ -275,7 +277,7 @@ function ImpactPortalInner({ session, slug, onSignOut, lockTo, switchTo }: { ses
             <img src={brand.logo} alt={brand.logoAlt} style={{ width: 190, height: 'auto', display: 'block', margin: '0 auto 10px', borderRadius: 10 }} />
             <div style={{ fontSize: 15, fontWeight: 900, color: TP_DARK, letterSpacing: 2 }}>PORTAL</div>
             <div style={{ color: '#6B6560', fontSize: 13.5, marginTop: 6 }}>
-              One platform · five roles. Pick a view to explore.
+              One platform · {['no', 'one', 'two', 'three', 'four', 'five'][ROLES.length] ?? ROLES.length} {ROLES.length === 1 ? 'role' : 'roles'}. Pick a view{mode === 'live' ? ' to open' : ' to explore'}.
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
@@ -648,7 +650,7 @@ function PortalAt({ slug }: { slug: string }) {
     return (
       <ImpactDataProvider value={ctx}>
         <AdminStrip />
-        <ImpactPortalInner session={session} slug={slug} onSignOut={signOutToLogin} />
+        <ImpactPortalInner session={session} slug={slug} onSignOut={signOutToLogin} startAs={hq.admin ? undefined : 'hq'} />
       </ImpactDataProvider>
     )
   }

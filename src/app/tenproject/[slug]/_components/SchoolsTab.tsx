@@ -11,17 +11,29 @@ import { TP_RED, TP_DARK, type DemoSchool } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
 import { sessionBar, withCoach } from '@/lib/impact/school-card'
 import { SchoolPackLine, SchoolPacks } from './PackIssue'
+import { RecordFormModal } from './RecordForms'
+import { Pencil } from 'lucide-react'
 
+const STATUS_ORDER = ['enquiry', 'fundraising', 'confirmed', 'running', 'complete', 'renewal']
+/** The Overview's groups (the same as its tiles count). */
+export const SCHOOL_GROUPS = { active: 'running', pipeline: 'enquiry,fundraising,confirmed', complete: 'complete,renewal' } as const
+const GROUP_LABEL: Record<string, string> = { 'enquiry,fundraising,confirmed': 'In the pipeline', 'complete,renewal': 'Complete / renewal' }
 const STATUS_TONE: Record<string, 'red' | 'green' | 'amber' | 'grey' | 'dark'> = {
   running: 'green', fundraising: 'red', confirmed: 'dark', enquiry: 'grey', complete: 'amber',
 }
 
-export default function SchoolsTab({ initialId }: { initialId?: string }) {
-  const { copy, data } = useImpact()
+export default function SchoolsTab({ initialId, initialStatus }: { initialId?: string; initialStatus?: string }) {
+  const { copy, data, mode, org } = useImpact()
   const { SCHOOLS, SCHOOL_DETAILS } = data
-  const [selected, setSelected] = useState<DemoSchool | null>(
+  const [picked, setSelected] = useState<DemoSchool | null>(
     initialId ? SCHOOLS.find(s => s.id === initialId) ?? null : null,
   )
+  // After an edit the list reloads: show the fresh record.
+  const selected = picked ? SCHOOLS.find(s => s.id === picked.id) ?? picked : null
+  const canEdit = mode === 'live' && !!org?.canEdit
+  const [form, setForm] = useState<{ id: string | null } | null>(null)
+  const [status, setStatus] = useState<string>(initialStatus ?? 'all')
+  const formModal = form && <RecordFormModal cat="schools" id={form.id} onClose={() => setForm(null)} />
 
   if (selected) {
     const d = SCHOOL_DETAILS[selected.id]
@@ -31,6 +43,8 @@ export default function SchoolsTab({ initialId }: { initialId?: string }) {
         <button onClick={() => setSelected(null)} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', color: TP_DARK, border: '1px solid #E7E2DC', borderRadius: 9, padding: '8px 14px', fontSize: 12, fontWeight: 800, cursor: 'pointer', width: 'fit-content' }}>
           <ArrowLeft size={14} /> All schools
         </button>
+        {canEdit && <button onClick={() => setForm({ id: selected.id })} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: '#fff', color: TP_DARK, border: '1px solid #E7E2DC', borderRadius: 9, padding: '8px 14px', fontSize: 12, fontWeight: 800, cursor: 'pointer', width: 'fit-content', marginTop: -8 }}><Pencil size={13} /> Edit school</button>}
+        {formModal}
 
         {/* Header */}
         <Card style={{ background: TP_DARK, border: 'none' }}>
@@ -186,14 +200,25 @@ export default function SchoolsTab({ initialId }: { initialId?: string }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -50, marginBottom: 4, position: 'relative', zIndex: 1 }}>
-        <button style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: TP_RED, color: '#fff', border: 'none', borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
+        {(mode !== 'live' || canEdit) && <button onClick={() => canEdit && setForm({ id: null })} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, background: TP_RED, color: '#fff', border: 'none', borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer' }}>
           <School size={14} /> Add school
-        </button>
+        </button>}
       </div>
+      {formModal}
+      {SCHOOLS.length > 0 && (
+        <div role="group" aria-label="Filter by status" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {status.includes(',') && <button aria-pressed style={{ border: `1px solid ${TP_DARK}`, background: TP_DARK, color: '#fff', borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800 }}>{GROUP_LABEL[status] ?? status} ({SCHOOLS.filter(x => status.split(',').includes(x.status)).length})</button>}
+          {['all', ...STATUS_ORDER.filter(st => SCHOOLS.some(x => x.status === st))].map(st => (
+            <button key={st} onClick={() => setStatus(st)} aria-pressed={status === st} style={{ border: `1px solid ${status === st ? TP_DARK : '#E7E2DC'}`, background: status === st ? TP_DARK : '#fff', color: status === st ? '#fff' : TP_DARK, borderRadius: 999, padding: '6px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer', textTransform: 'capitalize' }}>
+              {st === 'all' ? `All (${SCHOOLS.length})` : `${st} (${SCHOOLS.filter(x => x.status === st).length})`}
+            </button>
+          ))}
+        </div>
+      )}
 
       {SCHOOLS.length === 0 && <Card><EmptyState icon={School} title="No schools yet" sub="Add a partner school to track its profile, contacts, programme, cohorts, kit, fundraising and next actions in one place." /></Card>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
-        {SCHOOLS.map(s => {
+        {SCHOOLS.filter(s => status === 'all' || status.split(',').includes(s.status)).map(s => {
           const d = SCHOOL_DETAILS[s.id]
           return (
             <Card key={s.id} style={{ padding: 16, cursor: 'pointer' }}>

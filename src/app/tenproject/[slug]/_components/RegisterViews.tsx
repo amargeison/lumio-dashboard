@@ -9,6 +9,7 @@ import { openResourceDoc, openSessionCardDoc } from '../_lib/resource-docs'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import FamilyCheckIn from './FamilyCheckIn'
 import type { WeekendDay } from '@/lib/impact/community-actions'
+import { LiveWeekendSessions } from './WeekendRegister'
 import { useImpact, fill, type ImpactDataset } from './ImpactDataContext'
 import { moduleOn } from '@/lib/impact/org'
 import { stickerAreas } from '@/lib/impact/parent-view'
@@ -206,11 +207,13 @@ export function CoachView({ section }: { section?: CoachSection }) {
       </div>
       {wizard && <SendMessageWizard onClose={() => setWizard(false)} defaultRecipient={copy.coach.messageRecipient} />}
 
-      {/* ── WEEKEND ── */}
-      {tab === 'weekend' && noWeekend && (
+      {/* ── WEEKEND ── live: the coach's own venues (HQ: every venue), registers that work with QR and Volunteers off */}
+      {tab === 'weekend' && ctx.mode === 'live' && <LiveWeekendSessions />}
+      {tab === 'today' && ctx.mode === 'live' && <LiveWeekendSessions compact />}
+      {tab === 'weekend' && ctx.mode !== 'live' && noWeekend && (
         <Card><EmptyState icon={CalendarDays} title="No weekend sessions yet" sub={`Weekend family sessions you lead or support — with venue access, ${brand.volunteer} team and the week's session card — appear here once you're assigned a venue.`} /></Card>
       )}
-      {tab === 'weekend' && !noWeekend && (<>
+      {tab === 'weekend' && ctx.mode !== 'live' && !noWeekend && (<>
         <Card style={{ background: TP_DARK, border: 'none' }}>
           <div style={{ color: '#fff', fontSize: 15, fontWeight: 900 }}>Your weekend — 2 sessions</div>
           <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 4 }}>{COACH_WEEKEND.setupDuty}</div>
@@ -531,6 +534,13 @@ export function TenorView({ section }: { section?: TenorSection }) {
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {/* Live: the weekend register itself (the same one coaches use; works with QR check-in off). */}
+      {readOnly && (
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 900, color: TP_DARK }}>Take a weekend register</div>
+          <LiveWeekendSessions />
+        </div>
+      )}
       {/* Session / Resources tabs (hidden when the sidebar drives sections) + send message */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {!controlled && ([
