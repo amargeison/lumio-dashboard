@@ -37,7 +37,7 @@ export interface FamilyWeekend {
 }
 
 /** The family's weekend venue, its next dates and "We're here" (245: parents read their own venue and its dates). */
-export function useFamilyWeekend(enabled = true): FamilyWeekend | null {
+export function useFamilyWeekend(enabled = true, nonce = 0): FamilyWeekend | null {
   const [st, setSt] = useState<Omit<FamilyWeekend, 'reload'> | null>(null)
   const load = useCallback(async () => {
     const db = sb()
@@ -62,7 +62,8 @@ export function useFamilyWeekend(enabled = true): FamilyWeekend | null {
     const upcoming = running ? nextSessionDates(venue.session_day, today, 6, skip).filter(d => !(d === today && endedToday)) : []
     setSt({ w, status, minutes, upcoming, hereOpen: todayOn && hereOpen(venue.session_time, minutes), tapped: t ? { at: t.at as string, child_ids: (t.child_ids as string[]) ?? [] } : null })
   }, [])
-  useEffect(() => { if (enabled) load() }, [load, enabled])
+  // nonce: bump it to load again (e.g. after the family picks a venue, when there was nothing to reload).
+  useEffect(() => { if (enabled) load() }, [load, enabled, nonce])
   return st && { ...st, reload: load }
 }
 
@@ -70,12 +71,13 @@ export default function ParentWeekend() {
   // Settings → Modules → QR check-in. Off: no family QR card.
   const { org, parent, brand } = useImpact()
   const qrOn = moduleOn(org?.settings, 'qr_checkin')
-  const fw = useFamilyWeekend()
+  const [nonce, setNonce] = useState(0)
+  const fw = useFamilyWeekend(true, nonce)
   const choices = useVenueChoices()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (choices.list?.length && (!fw || (!fw.w.venue && !fw.w.waitlisted)))
-    return <PickVenue choice={choices.list[0]} org={brand?.org ?? 'the team'} onPicked={async () => { await choices.reload(); await fw?.reload() }} />
+    return <PickVenue choice={choices.list[0]} org={brand?.org ?? 'the team'} onPicked={async () => { await choices.reload(); setNonce(n => n + 1) }} />
   if (!fw) return null
   const { w } = fw
   const load = fw.reload
