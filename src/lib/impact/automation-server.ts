@@ -17,6 +17,8 @@ import { selectAutomations, AUTOMATION_PURPOSE, type AutomationKind, type Automa
 import { FAMILY_COLS, SENDING_OFF_MESSAGE, automationHold, mailerFor, sendingAllowed, ukToday, type OrgRow } from './comms-server'
 import { addDays, ukClock } from './comms-settings'
 import { brandFor } from './org'
+import { emailBrandFor } from './email-brand-server'
+import type { EmailBrand } from './email-brand'
 import type { AudienceFamily } from './audiences'
 import { cleanVenueRow } from './session-time'
 
@@ -107,6 +109,9 @@ export async function runAutomations(service: SupabaseClient, org: OrgRow, opts:
   const mailer = await mailerFor(org)
   if ('error' in mailer) return { sent: 0, failed: 0, skipped: sel.skipped.length, waiting: sel.waiting.length + sel.send.length, error: mailer.error }
   const fams = new Map(world.families.map(f => [f.id, f]))
+  // The welcome emails carry the org's logo (or name) at the top; made once per run.
+  let header: EmailBrand | null = null
+  if (sel.send.slice(0, max).some(c => c.kind === 'welcome')) header = await emailBrandFor(service, org.hq_id, org.settings, brand.org)
   let sent = 0, failed = 0
   for (const c of sel.send.slice(0, max)) {
     // The claim. A unique-index clash means another run (or an earlier step today) got there first.
@@ -114,7 +119,7 @@ export async function runAutomations(service: SupabaseClient, org: OrgRow, opts:
       .insert({ hq_id: org.hq_id, automation_id: c.automationId, family_id: c.familyId, step: c.step, send_date: world.today, status: 'claimed' }).select('id').single()
     if (claimErr || !claim) continue
     const f = fams.get(c.familyId)!
-    const mail = mailer.build(f, { subject: c.subject, preheader: '', sections: [{ headline: '', body: c.body, ...(c.button ? { button: c.button } : {}) }] }, AUTOMATION_PURPOSE[c.kind])
+    const mail = mailer.build(f, { subject: c.subject, preheader: '', sections: [{ headline: '', body: c.body, ...(c.button ? { button: c.button } : {}) }], ...(c.kind === 'welcome' ? { header } : {}) }, AUTOMATION_PURPOSE[c.kind])
     const res = await mailer.send([mail])
     const providerId = 'ids' in res ? res.ids[0] : null
     const ok = !!providerId

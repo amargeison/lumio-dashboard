@@ -35,6 +35,8 @@ export interface ImpactOrgSettings {
   tagline?: string
   hashtag?: string
   socialHandle?: string
+  /** The org's own help links, in place of Lumio's (lumio_settings 'impact.help'); https only. */
+  help?: { gettingStarted?: string; faq?: string }
   /** The org's privacy policy (https). Until it is set, /join stays closed. */
   privacyUrl?: string
   /** Module id → false when switched off. Missing = on. */

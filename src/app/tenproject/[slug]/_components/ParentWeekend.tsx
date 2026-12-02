@@ -3,8 +3,10 @@
 // Parent app (live) → "Your weekend session": the family's weekend venue, its next
 // date, the family QR to show at check-in (when QR check-in is on), and "We're coming" / "Not this week" for
 // that date (impact_parent_weekend / impact_parent_set_intent, migration 237). The
-// answer feeds the volunteer view's expected numbers. Shows nothing for a family with
-// no weekend venue.
+// answer feeds the volunteer view's expected numbers.
+// A school family who said "weekends too" but has no venue yet is asked to pick one
+// (impact_parent_venue_choices / impact_parent_pick_venue, migration 248). They pick once;
+// after that HQ changes it. Any other family with no weekend venue sees nothing here.
 
 import React, { useCallback, useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
@@ -35,7 +37,7 @@ export interface FamilyWeekend {
 }
 
 /** The family's weekend venue, its next dates and "We're here" (245: parents read their own venue and its dates). */
-export function useFamilyWeekend(enabled = true): FamilyWeekend | null {
+export function useFamilyWeekend(enabled = true, nonce = 0): FamilyWeekend | null {
   const [st, setSt] = useState<Omit<FamilyWeekend, 'reload'> | null>(null)
   const load = useCallback(async () => {
     const db = sb()
@@ -60,17 +62,22 @@ export function useFamilyWeekend(enabled = true): FamilyWeekend | null {
     const upcoming = running ? nextSessionDates(venue.session_day, today, 6, skip).filter(d => !(d === today && endedToday)) : []
     setSt({ w, status, minutes, upcoming, hereOpen: todayOn && hereOpen(venue.session_time, minutes), tapped: t ? { at: t.at as string, child_ids: (t.child_ids as string[]) ?? [] } : null })
   }, [])
-  useEffect(() => { if (enabled) load() }, [load, enabled])
+  // nonce: bump it to load again (e.g. after the family picks a venue, when there was nothing to reload).
+  useEffect(() => { if (enabled) load() }, [load, enabled, nonce])
   return st && { ...st, reload: load }
 }
 
 export default function ParentWeekend() {
   // Settings → Modules → QR check-in. Off: no family QR card.
-  const { org, parent } = useImpact()
+  const { org, parent, brand } = useImpact()
   const qrOn = moduleOn(org?.settings, 'qr_checkin')
-  const fw = useFamilyWeekend()
+  const [nonce, setNonce] = useState(0)
+  const fw = useFamilyWeekend(true, nonce)
+  const choices = useVenueChoices()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  if (choices.list?.length && (!fw || (!fw.w.venue && !fw.w.waitlisted)))
+    return <PickVenue choice={choices.list[0]} org={brand?.org ?? 'the team'} onPicked={async () => { await choices.reload(); setNonce(n => n + 1) }} />
   if (!fw) return null
   const { w } = fw
   const load = fw.reload
@@ -148,5 +155,75 @@ function WereHere({ venueId, kids, tapped, onDone }: { venueId: string; kids: { 
       <button disabled={busy || !pick.size} onClick={send} style={{ marginTop: 10, width: '100%', background: '#187A3C', color: '#fff', border: 'none', borderRadius: 10, padding: '11px 10px', fontSize: 14, fontWeight: 900, cursor: busy || !pick.size ? 'default' : 'pointer', opacity: busy || !pick.size ? 0.6 : 1 }}>{busy ? 'Sending…' : 'We’re here'}</button>
       <div style={{ fontSize: 11, color: '#7A5200', marginTop: 6 }}>The coach will see this and tick you in.</div>
     </div>
+  )
+}
+
+type VenueChoice = { family_id: string; hq_id: string; venues: { id: string; name: string; session_day: string | null; session_time: string | null; session_minutes: number | null; status: string; address: string | null; town: string | null; postcode: string | null }[] }
+
+/** Families who said "weekends too" and have no venue yet, with their org's venues to pick from (248). */
+function useVenueChoices(): { list: VenueChoice[] | null; reload: () => Promise<void> } {
+  const [list, setList] = useState<VenueChoice[] | null>(null)
+  const reload = useCallback(async () => {
+    const { data, error } = await sb().rpc('impact_parent_venue_choices')
+    setList(error ? [] : ((data as VenueChoice[] | null) ?? []))
+  }, [])
+  useEffect(() => { reload() }, [reload])
+  return { list, reload }
+}
+
+/** "Pick your weekend venue": once; after that, the org changes it. */
+function PickVenue({ choice, org, onPicked }: { choice: VenueChoice; org: string; onPicked: () => Promise<void> }) {
+  const [pick, setPick] = useState<string | null>(choice.venues.length === 1 ? choice.venues[0].id : null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  async function save() {
+    if (!pick) return
+    setBusy(true); setErr(null)
+    const { error } = await sb().rpc('impact_parent_pick_venue', { p_venue: pick })
+    setBusy(false)
+    if (error) { setErr(error.message.replace(/^.*?: /, '')); return }
+    await onPicked()
+  }
+  return (
+    <div style={{ background: '#fff', borderRadius: 12, padding: 14 }}>
+      <div style={{ fontSize: 11, fontWeight: 800, color: TP_RED, letterSpacing: 0.6 }}>YOUR WEEKEND SESSION</div>
+      <div style={{ fontSize: 15, fontWeight: 900, color: TP_DARK, marginTop: 4 }}>Which venue will you come to?</div>
+      <div style={{ fontSize: 12.5, color: '#5B554F', marginTop: 2 }}>You said you’d like to come at weekends too. Pick your venue so the coach there has you on their register.</div>
+      {!choice.venues.length && <div style={{ fontSize: 12.5, color: '#8A847E', marginTop: 10 }}>There are no weekend venues open yet. We’ll let you know.</div>}
+      <div role="radiogroup" aria-label="Weekend venues" style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+        {choice.venues.map(raw => {
+          const v = cleanVenueRow(raw)
+          const on = pick === v.id
+          const when = v.status === 'coming_soon' ? 'Coming soon' : formatDayTime(v.session_day, v.session_time)
+          const where = [v.town, v.postcode].filter(Boolean).join(', ') || v.address
+          return (
+            <button key={v.id} role="radio" aria-checked={on} onClick={() => setPick(v.id)}
+              style={{ textAlign: 'left', background: on ? '#E9F6EE' : '#fff', border: `1.5px solid ${on ? '#187A3C' : '#E7E2DC'}`, borderRadius: 10, padding: '10px 12px', cursor: 'pointer', color: TP_DARK }}>
+              <div style={{ fontSize: 13.5, fontWeight: 900 }}>{on ? '✓ ' : ''}{v.name}</div>
+              {when && <div style={{ fontSize: 12, color: '#5B554F', marginTop: 2 }}>{when}</div>}
+              {where && <div style={{ fontSize: 11.5, color: '#8A847E', marginTop: 2 }}><MapPin size={11} style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: 3, color: TP_RED }} />{where}</div>}
+            </button>
+          )
+        })}
+      </div>
+      {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, fontWeight: 700, marginTop: 6 }}>{err}</div>}
+      {!!choice.venues.length && <>
+        <button disabled={busy || !pick} onClick={save} style={{ marginTop: 10, width: '100%', background: '#187A3C', color: '#fff', border: 'none', borderRadius: 10, padding: '11px 10px', fontSize: 14, fontWeight: 900, cursor: busy || !pick ? 'default' : 'pointer', opacity: busy || !pick ? 0.6 : 1 }}>{busy ? 'Saving…' : 'Choose this venue'}</button>
+        <div style={{ fontSize: 11, color: '#8A847E', marginTop: 6 }}>You choose once. To change it later, contact {org}.</div>
+      </>}
+    </div>
+  )
+}
+
+/** Home: a nudge to pick a weekend venue, while the family has none (the picker is under Sessions). */
+export function PickVenueNudge({ onOpen }: { onOpen: () => void }) {
+  const { list } = useVenueChoices()
+  if (!list?.length || !list[0].venues.length) return null
+  return (
+    <button onClick={onOpen} style={{ background: '#FFF7E6', border: '1px solid #F2D9A6', borderRadius: 12, padding: 14, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', width: '100%' }}>
+      <div style={{ fontSize: 10.5, fontWeight: 800, color: '#7A5200', letterSpacing: 0.6 }}>WEEKEND SESSIONS</div>
+      <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginTop: 3 }}>Pick your weekend venue →</div>
+      <div style={{ fontSize: 12, color: '#5B554F', marginTop: 2 }}>So the coach there has you on their register.</div>
+    </button>
   )
 }

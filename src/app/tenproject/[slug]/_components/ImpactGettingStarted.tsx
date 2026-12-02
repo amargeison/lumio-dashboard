@@ -9,7 +9,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
-import { gettingStartedSteps, showGettingStarted, type StartFacts } from '@/lib/impact/getting-started'
+import { gettingStartedSteps, showGettingStarted, type StartFacts, sitePublishedPublicly } from '@/lib/impact/getting-started'
 import { moduleOn } from '@/lib/impact/org'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -31,7 +31,7 @@ export default function ImpactGettingStarted({ onNavigate }: { onNavigate: (tab:
         db.from('impact_members').select('id', { count: 'exact', head: true }).eq('hq_id', hq).in('role', ['coach', 'hq', 'website']).is('revoked_at', null),
         db.from('impact_invites').select('id', { count: 'exact', head: true }).eq('hq_id', hq).in('role', ['coach', 'hq', 'website']).is('revoked_at', null),
         db.from('impact_campaigns').select('id', { count: 'exact', head: true }).eq('hq_id', hq).eq('kind', 'newsletter').in('status', ['sent', 'sending', 'scheduled']),
-        websiteOn ? db.from('impact_sites').select('live_publish_id').eq('hq_id', hq) : Promise.resolve({ data: [] as { live_publish_id: string | null }[] }),
+        websiteOn ? db.from('impact_sites').select('live_publish_id, noindex, public_url').eq('hq_id', hq) : Promise.resolve({ data: [] as { live_publish_id: string | null; noindex: boolean; public_url: string }[] }),
         impactFetch('/api/impact/settings/status').then(r => r.json()).catch(() => null),
       ])
       if (stop) return
@@ -39,7 +39,8 @@ export default function ImpactGettingStarted({ onNavigate }: { onNavigate: (tab:
         team: (m.count ?? 0) + (i.count ?? 0),
         senderVerified: (status as { email?: { state?: string } } | null)?.email?.state === 'connected',
         newsletter: (c.count ?? 0) > 0 || !!settings.onboarding?.newsletterTestAt,
-        websitePublished: ((site.data ?? []) as { live_publish_id: string | null }[]).some(x => !!x.live_publish_id),
+        // Only a publish at the public address counts, not a /site-preview/ one.
+        websitePublished: ((site.data ?? []) as { live_publish_id: string | null; noindex: boolean; public_url: string }[]).some(sitePublishedPublicly),
       })
     })()
     return () => { stop = true }

@@ -8,6 +8,7 @@
 //                  said, and the page's reply is the same as for a new family.
 
 import { formatDayTime } from './session-time'
+import { brandHeaderHtml, type EmailBrand } from './email-brand'
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const button = (href: string, label: string) =>
   `<p><a href="${esc(href)}" style="display:inline-block;background:#111;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;">${esc(label)}</a></p>`
@@ -17,7 +18,7 @@ export interface VenueLine { name: string; session_day?: string | null; session_
 export const venueWhen = (v: VenueLine) => formatDayTime(v.session_day, v.session_time) || null
 export const venueWhere = (v: VenueLine) => [v.address, v.postcode].filter(Boolean).join(', ') || null
 
-export function welcomeEmail(o: { org: string; guardian: string; children: string[]; venue: VenueLine; waitlisted: boolean; appLink: string | null; qrCid: string | null }) {
+export function welcomeEmail(o: { org: string; guardian: string; children: string[]; venue: VenueLine; waitlisted: boolean; appLink: string | null; qrCid: string | null; brand?: EmailBrand | null }) {
   const first = o.guardian.split(' ')[0]
   const when = venueWhen(o.venue), where = venueWhere(o.venue)
   const kids = o.children.length > 1 ? `${o.children.slice(0, -1).join(', ')} and ${o.children[o.children.length - 1]}` : o.children[0]
@@ -25,7 +26,8 @@ export function welcomeEmail(o: { org: string; guardian: string; children: strin
     ? `<p><b>${esc(o.venue.name)} is full at the moment</b>, so you’re on its waiting list. We’ll message you as soon as there’s a place for ${esc(kids)}.</p>`
     : `<p>We look forward to seeing ${esc(kids)} at <b>${esc(o.venue.name)}</b>${when ? `, <b>${esc(when)}</b>` : ''}.${where ? ` It’s at ${esc(where)}.` : ''}</p>`
   const html = wrap(
-    `<p>Hi ${esc(first)},</p>`
+    brandHeaderHtml(o.brand)
+    + `<p>Hi ${esc(first)},</p>`
     + `<p>Thanks for joining ${esc(o.org)}’s weekend sessions.</p>`
     + place
     + (o.qrCid ? `<p><b>Your family QR code</b> — show it when you arrive and we’ll check everyone in:</p>`
@@ -37,8 +39,9 @@ export function welcomeEmail(o: { org: string; guardian: string; children: strin
   return { subject: o.waitlisted ? `You’re on the waiting list — ${o.org}` : `Welcome to ${o.org}’s weekend sessions`, html }
 }
 
-export function alreadyEmail(o: { org: string; link: string; isInvite: boolean }) {
+export function alreadyEmail(o: { org: string; link: string; isInvite: boolean; brand?: EmailBrand | null }) {
   const html = wrap(
+    brandHeaderHtml(o.brand) +
     `<p>Someone (we hope you) tried to join ${esc(o.org)}’s weekend sessions with this email address — but you’re already with us.</p>`
     + (o.isInvite ? `<p>Here’s a link to open the family app:</p>${button(o.link, 'Open the family app')}<p style="color:#6b7280;font-size:12px;">It works once, for this email address, and lasts 7 days.</p>`
       : `<p>Sign in to the family app here:</p>${button(o.link, 'Sign in')}`)

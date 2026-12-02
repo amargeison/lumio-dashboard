@@ -31,3 +31,12 @@ test('it can be hidden, and comes back when unhidden', () => {
   assert.equal(G.showGettingStarted({ onboarding: { dismissed: true } }, steps), false)
   assert.equal(G.showGettingStarted({ onboarding: { dismissed: false } }, steps), true)
 })
+
+test('"Publish your website" ticks only for a publish at the public address, not /site-preview/', () => {
+  const live = { live_publish_id: 'p1', noindex: false, public_url: 'https://www.tenproject.org/' }
+  assert.equal(G.sitePublishedPublicly(live), true)
+  assert.equal(G.sitePublishedPublicly({ ...live, public_url: 'https://www.lumiosports.com/site-preview/ten-project/' }), false)
+  assert.equal(G.sitePublishedPublicly({ ...live, noindex: true }), false)
+  assert.equal(G.sitePublishedPublicly({ ...live, live_publish_id: null }), false)
+  assert.equal(G.sitePublishedPublicly({ live_publish_id: 'p1' }), false)
+})

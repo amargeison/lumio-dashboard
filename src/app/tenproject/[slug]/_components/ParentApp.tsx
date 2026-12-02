@@ -7,7 +7,7 @@ import { BookMarked, BookOpen, Award, Calendar, MessageCircle, Users, PlayCircle
 import { Pill, EmptyState } from './ui'
 import { TP_RED, TP_DARK, TP_PAPER } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
-import ParentWeekend, { useFamilyWeekend } from './ParentWeekend'
+import ParentWeekend, { PickVenueNudge, useFamilyWeekend } from './ParentWeekend'
 import ParentBooklet, { WeekFacts } from './ParentBooklet'
 import { isoToday, longDate } from '@/lib/impact/compliance'
 import { familyWeek } from '@/lib/impact/family-week'
@@ -154,6 +154,7 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
                   <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginTop: 3 }}>{nextIsWeekend ? `${longDate(weekendNext!)} · ${weekendVenue}` : thisWeek.next ? `${longDate(thisWeek.next.session_date)}${thisWeek.next.venue ? ` · ${thisWeek.next.venue}` : ''}` : 'No sessions coming up yet'}</div>
                 </button>
                 {fw?.hereOpen && <ParentWeekend />}
+                {live && parent && <PickVenueNudge onOpen={() => setTab('sessions')} />}
               </> : <>
               <div style={{ background: TP_RED, borderRadius: 14, padding: 16, color: '#fff' }}>
                 <div style={{ fontSize: 10.5, fontWeight: 800, opacity: 0.85, letterSpacing: 1 }}>WEEKS {block.weeks}</div>

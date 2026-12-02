@@ -20,7 +20,8 @@ export interface StartFacts {
   senderVerified: boolean
   /** A newsletter has gone out or been scheduled, or a test of one was sent. */
   newsletter: boolean
-  /** The org's website has been published (only asked when the Website module is on). */
+  /** The org's website is published at its public address (only asked when the Website
+   *  module is on). A /site-preview/ publish doesn't count: see sitePublishedPublicly. */
   websitePublished: boolean
 }
 
@@ -53,9 +54,14 @@ export function gettingStartedSteps(f: StartFacts): StartStep[] {
       done: f.newsletter },
   ]
   if (moduleOn(s, 'website')) steps.push({ id: 'website', label: 'Publish your website', nav: 'website', cta: 'Open the editor',
-    why: 'Your site’s sessions list updates itself from your venues.', done: f.websitePublished })
+    why: 'Publish it at its own address (a preview doesn’t count). Its sessions list updates itself from your venues.', done: f.websitePublished })
   return steps
 }
+
+/** A site counts as published only when it's live at its public address: it has a
+ *  publish, isn't a preview kept out of search engines, and isn't at /site-preview/. */
+export const sitePublishedPublicly = (s: { live_publish_id?: string | null; noindex?: boolean | null; public_url?: string | null }) =>
+  !!s.live_publish_id && s.noindex === false && !!s.public_url && !/\/site-preview\//.test(s.public_url)
 
 /** Shown unless hidden, or everything's done. */
 export const showGettingStarted = (s: ImpactOrgSettings, steps: StartStep[]) =>

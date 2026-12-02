@@ -3,8 +3,13 @@
 // The weekend register (migration 245): one venue, one date. Works with QR check-in and
 // Volunteers both off. Coaches see it for the venues they run (Coach view and the coach
 // app), HQ for every venue (the venue page).
-//   · Only that venue's families: signed up there, said they're coming, school families
-//     who said "weekends too", or already registered there.
+//   · Only that venue's families: signed up there, said they're coming, or a child marked
+//     present there before.
+//   · Below them, collapsed: "Weekends too, no venue yet" (migration 248), school families
+//     who said they'd come at weekends but haven't picked a venue. Shown as first name,
+//     surname initial and year group only; a child's medical notes, photo flag and
+//     emergency contact show when the coach opens them (logged). Only Present can be
+//     marked there, and it puts the family on this venue's register.
 //   · Families who tapped "We're here" in their app are at the top, as "Says they're
 //     here", until the session ends. Nobody counts as present until the coach confirms.
 //   · One tap per child: Present or Absent. Nothing is marked for you: an unconfirmed
@@ -15,7 +20,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
-import { Check, X, UserPlus, Hand, Search, AlertTriangle } from 'lucide-react'
+import { Check, X, UserPlus, Hand, Search, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import { formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
 import { formatDayTime, cleanDayTime, recentSessionDates as recentDates, nextSessionDates as nextDates, ukToday as ukTodayIso } from '@/lib/impact/session-time'
@@ -29,7 +34,10 @@ const GREEN = '#187A3C'
 
 interface RegChild { id: string; name: string; year_group: string | null; medical_notes: string | null; send: boolean | null; photo_consent: boolean; present: boolean | null; says_here: boolean }
 interface RegFamily { id: string; guardian_name: string; phone: string | null; emergency_contact: string | null; here_at: string | null; children: RegChild[] }
-interface Register { session_id: string; date: string; editable: boolean; ends: string | null; venue: { id: string; name: string; day: string | null; time: string | null }; families: RegFamily[] }
+interface SpareChild { id: string; name: string; year_group: string | null; present: boolean | null }
+interface SpareFamily { id: string; guardian_name: string; children: SpareChild[] }
+interface Register { session_id: string; date: string; editable: boolean; ends: string | null; venue: { id: string; name: string; day: string | null; time: string | null }; families: RegFamily[]; unplaced?: SpareFamily[] }
+interface ChildDetails { id: string; medical_notes: string | null; send: boolean | null; photo_consent: boolean; emergency_contact: string | null }
 
 const niceDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
 const clock = (t: string) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })
@@ -161,7 +169,88 @@ export default function WeekendRegister({ venueId, date, onClose }: { venueId: s
           )
         })}
       </div>
+      {!!reg.unplaced?.length && (
+        <Unplaced sessionId={reg.session_id} families={reg.unplaced} editable={reg.editable} search={q}
+          onPresent={async () => { setChanged(true); await load() }} onError={m => setErr(m)} />
+      )}
       <div style={{ fontSize: 11.5, color: '#8A847E' }}>Each tap is saved straight away and logged with your name and the time. Anyone not marked stays not recorded.</div>
+    </div>
+  )
+}
+
+// "Weekends too, no venue yet": collapsed until opened (or a search matches someone in it).
+function Unplaced({ sessionId, families, editable, search, onPresent, onError }: {
+  sessionId: string; families: SpareFamily[]; editable: boolean; search: string; onPresent: () => Promise<void>; onError: (m: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [details, setDetails] = useState<Record<string, ChildDetails>>({})
+  const s = search.trim().toLowerCase()
+  const shown = families.filter(f => !s || f.guardian_name.toLowerCase().includes(s) || f.children.some(c => c.name.toLowerCase().includes(s)))
+  const expanded = open || (!!s && shown.length > 0)
+  const count = families.reduce((n, f) => n + f.children.length, 0)
+
+  async function openChild(id: string) {
+    if (details[id]) { setDetails(d => { const n = { ...d }; delete n[id]; return n }); return }
+    setBusy(id)
+    const { data, error } = await sb().rpc('impact_register_child', { p_session: sessionId, p_child: id })
+    setBusy(null)
+    if (error) { onError(friendly(error.message)); return }
+    setDetails(d => ({ ...d, [id]: data as ChildDetails }))
+  }
+  async function present(id: string) {
+    setBusy(id)
+    const { error } = await sb().rpc('impact_weekend_mark', { p_session: sessionId, p_child: id, p_present: true })
+    setBusy(null)
+    if (error) { onError(friendly(error.message)); return }
+    await onPresent()
+  }
+
+  return (
+    <div style={{ background: '#FAF8F5', border: '1px dashed #D9D2C9', borderRadius: 12 }}>
+      <button onClick={() => setOpen(o => !o)} aria-expanded={expanded}
+        style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, background: 'none', border: 0, padding: '10px 12px', cursor: 'pointer', color: TP_DARK, textAlign: 'left' }}>
+        <span style={{ fontSize: 13, fontWeight: 900 }}>Weekends too, no venue yet <span style={{ color: '#8A847E', fontWeight: 700 }}>· {count} {count === 1 ? 'child' : 'children'}</span></span>
+        {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+      </button>
+      {expanded && (
+        <div style={{ padding: '0 12px 12px', display: 'grid', gap: 8 }}>
+          <div style={{ fontSize: 12, color: '#5B554F' }}>School families who said they’d come at weekends but haven’t picked a venue yet. If a child is here, mark them present: that adds their family to this venue’s register.</div>
+          {shown.map(f => (
+            <div key={f.id} style={{ background: '#fff', border: '1px solid #E7E2DC', borderRadius: 10, padding: '8px 10px' }}>
+              <div style={{ fontSize: 12, fontWeight: 800, color: '#5B554F' }}>{f.guardian_name}</div>
+              <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
+                {f.children.map(c => {
+                  const d = details[c.id]
+                  return (
+                    <div key={c.id}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ flex: 1, minWidth: 120, fontSize: 13, fontWeight: 700 }}>{c.name}{c.year_group ? <span style={{ color: '#8A847E', fontWeight: 600 }}> · {c.year_group}</span> : null}</div>
+                        <button onClick={() => openChild(c.id)} disabled={busy === c.id} aria-expanded={!!d}
+                          style={{ ...buttonSecondary, padding: '7px 10px', fontSize: 12 }}>{d ? 'Hide details' : 'Details'}</button>
+                        <button disabled={!editable || busy === c.id || c.present === true} onClick={() => present(c.id)}
+                          style={{ border: `1px solid ${c.present === true ? GREEN : '#E7E2DC'}`, background: c.present === true ? GREEN : '#fff', color: c.present === true ? '#fff' : TP_DARK, borderRadius: 9, padding: '8px 12px', fontSize: 12.5, fontWeight: 800, cursor: editable ? 'pointer' : 'default', minWidth: 96 }}>
+                          <Check size={13} style={{ verticalAlign: '-2px' }} /> Present
+                        </button>
+                      </div>
+                      {d && (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4, fontSize: 11.5 }}>
+                          {d.medical_notes ? <span style={{ fontWeight: 800, color: '#9B1C1C' }}><AlertTriangle size={11} style={{ verticalAlign: '-1px' }} /> {d.medical_notes}</span> : <span style={{ color: '#8A847E' }}>No medical notes</span>}
+                          {d.send && <span style={{ fontWeight: 800, color: '#5B554F' }}>SEND</span>}
+                          {!d.photo_consent && <span style={{ fontWeight: 800, color: '#8A847E' }}>NO PHOTOS</span>}
+                          <span style={{ color: '#5B554F' }}>Emergency: {d.emergency_contact || 'none on file'}</span>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+          {!shown.length && <div style={{ fontSize: 12, color: '#8A847E' }}>No one here matches your search.</div>}
+          <div style={{ fontSize: 11, color: '#8A847E' }}>Opening a child’s details is logged with your name and the time.</div>
+        </div>
+      )}
     </div>
   )
 }
