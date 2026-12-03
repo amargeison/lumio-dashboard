@@ -10,7 +10,7 @@ import { Mail, UserCheck } from 'lucide-react'
 import { Card, EmptyState, Pill, SectionTitle, buttonPrimary, buttonSecondary } from './ui'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
-import { familiesToInvite, memberLines, type InviteRow, type MemberLine, type MemberRow, type MemberStatus } from '@/lib/impact/members'
+import { canResend, familiesToInvite, memberLines, type InviteRow, type MemberLine, type MemberRow, type MemberStatus } from '@/lib/impact/members'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
@@ -126,13 +126,18 @@ export default function MembersCard() {
   const { actingAsAdmin } = useImpact()
   const { on, loaded, lines, names, reload } = useMembers()
   const [busy, setBusy] = useState('')
-  const [err, setErr] = useState('')
+  // What the last Revoke or Resend did, shown on that person's row.
+  const [note, setNote] = useState<{ key: string; ok: boolean; text: string } | null>(null)
   if (!on) return null
 
   async function act(l: MemberLine, action: 'revoke' | 'resend') {
-    setBusy(l.key); setErr('')
-    try { await post('/api/impact/members', { action, memberId: l.memberId, inviteId: l.inviteId }); await reload() }
-    catch (e) { setErr(e instanceof Error ? e.message : 'That didn’t work. Please try again.') }
+    if (busy) return
+    setBusy(l.key); setNote(null)
+    try {
+      await post('/api/impact/members', { action, memberId: l.memberId, inviteId: l.inviteId })
+      setNote({ key: l.key, ok: true, text: action === 'resend' ? `Invite re-sent to ${l.email}. The new link lasts 7 days; the old one no longer works.` : 'Access revoked.' })
+      await reload()
+    } catch (e) { setNote({ key: l.key, ok: false, text: e instanceof Error ? e.message : 'That didn’t work. Please try again.' }) }
     setBusy('')
   }
 
@@ -143,7 +148,6 @@ export default function MembersCard() {
       </SectionTitle>
       <OfficeAccess onInvited={reload} />
       {actingAsAdmin && <div style={{ fontSize: 12, color: TP_DARK, background: '#F7F5F2', borderRadius: 9, padding: '8px 11px', marginBottom: 10 }}>You’re signed in as a Lumio admin, acting with this organisation’s HQ rights.</div>}
-      {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginBottom: 8 }}>{err}</div>}
       {loaded && !lines.length && <EmptyState compact icon={UserCheck} title="No logins yet" sub="Invite a parent from Families, or a coach from Coaches." />}
       {lines.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
@@ -163,8 +167,9 @@ export default function MembersCard() {
                   <td style={{ padding: '8px 4px', color: '#6B6560' }}>{l.email || '—'}</td>
                   <td style={{ padding: '8px 4px' }}><Pill tone={TONE[l.status]}>{l.status.toUpperCase()}</Pill></td>
                   <td style={{ padding: '8px 4px', textAlign: 'right', whiteSpace: 'nowrap' }}>
-                    {l.inviteId && l.status !== 'active' && <button disabled={busy === l.key} onClick={() => act(l, 'resend')} style={{ ...small, marginRight: 6 }}>Resend invite</button>}
-                    {l.role !== 'admin' && (l.status === 'active' || l.status === 'invited') && <button disabled={busy === l.key} onClick={() => act(l, 'revoke')} style={small}>Revoke</button>}
+                    {canResend(l) && <button disabled={!!busy} onClick={() => act(l, 'resend')} style={{ ...small, marginRight: 6 }}>{busy === l.key ? 'Sending…' : 'Resend invite'}</button>}
+                    {l.role !== 'admin' && (l.status === 'active' || l.status === 'invited') && <button disabled={!!busy} onClick={() => act(l, 'revoke')} style={small}>Revoke</button>}
+                    {note?.key === l.key && <div role={note.ok ? 'status' : 'alert'} style={{ fontSize: 11, color: note.ok ? '#187A3C' : TP_RED, marginTop: 4, whiteSpace: 'normal', maxWidth: 260, marginLeft: 'auto' }}>{note.text}</div>}
                   </td>
                 </tr>
               ))] : []

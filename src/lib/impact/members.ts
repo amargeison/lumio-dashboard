@@ -35,9 +35,28 @@ export interface MemberLine {
   staffId: string | null; familyId: string | null; schoolId: string | null
 }
 
-// An admin has no person record behind it, so the login itself tells two apart.
-const targetKey = (r: { role: MemberRole; staff_id: string | null; family_id: string | null; school_id: string | null; user_id?: string }) =>
-  `${r.role}:${r.staff_id ?? r.family_id ?? r.school_id ?? r.user_id}`
+// An admin has no person record behind it, so the login itself tells two apart. Office
+// users and website editors have none either, and their invites no login yet: the
+// address tells them apart (before, every office-user invite fell into one line).
+const byAddress = (role: MemberRole) => role === 'hq' || role === 'website'
+const targetKey = (r: { role: MemberRole; staff_id: string | null; family_id: string | null; school_id: string | null; user_id?: string; email?: string | null; invited_email?: string | null }) => {
+  const address = (r.email ?? r.invited_email ?? '').trim().toLowerCase()
+  if (byAddress(r.role) && address) return `${r.role}:@${address}`
+  return `${r.role}:${r.staff_id ?? r.family_id ?? r.school_id ?? r.user_id}`
+}
+
+/** "Resend invite" is for an invite still waiting or run out. A revoked one stays revoked:
+ *  inviting them again is a fresh invite, from the invite form or their card. */
+export const canResend = (l: Pick<MemberLine, 'inviteId' | 'status'>) => !!l.inviteId && (l.status === 'invited' || l.status === 'expired')
+
+/** A resend within this long of the last invite to the same person is refused, so a few
+ *  impatient clicks can't send a burst of emails (8 in 40 seconds on 3 Dec 2026). */
+export const RESEND_GAP_MS = 2 * 60_000
+export function resendWaitSeconds(lastCreatedAt: string | null | undefined, now = new Date()): number {
+  const t = lastCreatedAt ? new Date(lastCreatedAt).getTime() : NaN
+  if (!Number.isFinite(t)) return 0
+  return Math.max(0, Math.ceil((t + RESEND_GAP_MS - now.getTime()) / 1000))
+}
 
 /** One line per person: a membership wins over the invites behind it, and only the latest invite counts. */
 export function memberLines(members: MemberRow[], invites: InviteRow[], now = new Date()): MemberLine[] {
