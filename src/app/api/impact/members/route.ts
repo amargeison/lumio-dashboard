@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { impactHq } from '@/lib/impact/import-auth'
 import { sendInvite, serviceDb } from '@/lib/impact/invite-send'
 import { logSettingsEvent } from '@/lib/impact/settings-log'
+import { resendWaitSeconds } from '@/lib/impact/members'
 
 export const dynamic = 'force-dynamic'
 
@@ -45,12 +46,21 @@ export async function POST(req: NextRequest) {
 
   if (action === 'resend') {
     if (!isUuid(inviteId)) return NextResponse.json({ error: 'Choose an invite first.' }, { status: 400 })
-    const { data: i } = await admin.from('impact_invites').select('role, staff_id, family_id, email, accepted_at').eq('id', inviteId).eq('hq_id', hqId).maybeSingle()
+    const { data: i } = await admin.from('impact_invites').select('role, staff_id, family_id, email, accepted_at, revoked_at').eq('id', inviteId).eq('hq_id', hqId).maybeSingle()
     if (!i || i.accepted_at || !['parent', 'coach', 'hq', 'website'].includes(i.role)) return NextResponse.json({ error: 'That invite could not be found.' }, { status: 404 })
+    // A revoked invite stays revoked (the list doesn't offer Resend on it either): inviting
+    // them again is a fresh invite.
+    if (i.revoked_at) return NextResponse.json({ error: 'That invite was revoked. To give them access again, send a new invite.' }, { status: 409 })
+    // The latest invite to the same person: too recent, and this is a double click.
+    let latest = admin.from('impact_invites').select('created_at').eq('hq_id', hqId).eq('role', i.role).order('created_at', { ascending: false }).limit(1)
+    latest = i.role === 'parent' ? latest.eq('family_id', i.family_id) : i.role === 'coach' ? latest.eq('staff_id', i.staff_id) : latest.ilike('email', String(i.email).trim())
+    const wait = resendWaitSeconds((await latest).data?.[0]?.created_at)
+    if (wait > 0) return NextResponse.json({ error: `An invite was sent to ${i.email} moments ago. Wait ${wait <= 60 ? `${wait} seconds` : `${Math.ceil(wait / 60)} minutes`} before sending another.` }, { status: 429 })
     const name = String((org.settings as { org?: string } | null)?.org ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80) || 'Lumio Impact'
+    // A fresh 7-day link with today's wording, logo and help links; the old link stops working.
     const r = await sendInvite(admin, { hqId, userId: user.id, slug: org.slug as string, name }, { role: i.role, staffId: i.staff_id ?? undefined, familyId: i.family_id ?? undefined, email: i.email as string })
-    if (r.ok) await logSettingsEvent(admin, hqId, user.id, 'people', { action: 'resend invite', role: i.role })
-    return r.ok ? NextResponse.json({ ok: true, ...(r.link ? { link: r.link } : {}) }) : NextResponse.json({ error: r.error }, { status: r.status })
+    if (r.ok) await logSettingsEvent(admin, hqId, user.id, 'people', { action: 'resend invite', role: i.role, replaced: inviteId })
+    return r.ok ? NextResponse.json({ ok: true, email: i.email, ...(r.link ? { link: r.link } : {}) }) : NextResponse.json({ error: r.error }, { status: r.status })
   }
 
   return NextResponse.json({ error: 'Unknown action.' }, { status: 400 })

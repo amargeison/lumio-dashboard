@@ -14,7 +14,7 @@ registerHooks({
   },
 })
 const { hashInviteToken, inviteEmail, inviteLink, invitesLeft, newInviteToken, INVITE_HOURLY_LIMIT } = await import('../../src/lib/impact/invites.ts')
-const { familiesMessagedNoLogin, activationPct, familiesToInvite, memberLines, portalAccess } = await import('../../src/lib/impact/members.ts')
+const { familiesMessagedNoLogin, activationPct, familiesToInvite, memberLines, portalAccess, canResend, resendWaitSeconds, RESEND_GAP_MS } = await import('../../src/lib/impact/members.ts')
 const { ageFrom, coachPayments, coachRows } = await import('../../src/lib/impact/member-actions.ts')
 const { EMPTY_PACKS, issueLines } = await import('../../src/lib/impact/packs.ts')
 const { familyWeek, weekRange } = await import('../../src/lib/impact/family-week.ts')
@@ -127,6 +127,52 @@ test('members list: only the latest invite counts', () => {
 test('members list: a revoked member with a fresh invite shows as invited', () => {
   const lines = memberLines([member({ revoked_at: '2026-11-03' })], [invite({ created_at: '2026-11-04' })], NOW)
   assert.equal(lines[0].status, 'invited'); assert.equal(lines[0].memberId, 'm1')
+})
+
+const hqInvite = (o = {}) => invite({ role: 'hq', family_id: null, email: 'harry@a.test', ...o })
+test('members list: two office-user invites to different people are two lines', () => {
+  const lines = memberLines([], [hqInvite({ id: 'h1' }), hqInvite({ id: 'h2', email: 'sam@a.test', created_at: '2026-11-04T00:00:00Z' })], NOW)
+  assert.equal(lines.length, 2)
+  assert.deepEqual(lines.map(l => l.inviteId).sort(), ['h1', 'h2'])
+  assert.equal(new Set(lines.map(l => l.key)).size, 2)
+})
+test('members list: resending an office-user invite keeps one line, on the new invite', () => {
+  const lines = memberLines([], [hqInvite({ id: 'old', revoked_at: '2026-11-04', created_at: '2026-11-03T00:00:00Z' }), hqInvite({ id: 'new', email: 'Harry@A.test ', created_at: '2026-11-04T00:00:00Z' })], NOW)
+  assert.equal(lines.length, 1); assert.equal(lines[0].inviteId, 'new'); assert.equal(lines[0].status, 'invited')
+})
+test('members list: a website editor and an office user at the same address are two lines', () => {
+  assert.equal(memberLines([], [hqInvite(), hqInvite({ id: 'w', role: 'website' })], NOW).length, 2)
+})
+test('members list: a revoked office user re-invited shows as invited on one line', () => {
+  const m = member({ role: 'hq', family_id: null, user_id: 'uh', invited_email: 'harry@a.test', revoked_at: '2026-11-03' })
+  const lines = memberLines([m], [hqInvite({ created_at: '2026-11-04T00:00:00Z' })], NOW)
+  assert.equal(lines.length, 1); assert.equal(lines[0].status, 'invited'); assert.equal(lines[0].memberId, 'm1')
+})
+test('resend: offered on waiting and expired invites, never on revoked or active ones', () => {
+  const [waiting] = memberLines([], [hqInvite()], NOW)
+  const [expired] = memberLines([], [hqInvite({ expires_at: '2026-11-01T00:00:00Z' })], NOW)
+  const [revoked] = memberLines([], [hqInvite({ revoked_at: '2026-11-04' })], NOW)
+  const [active] = memberLines([member()], [], NOW)
+  assert.equal(canResend(waiting), true); assert.equal(canResend(expired), true)
+  assert.equal(canResend(revoked), false); assert.equal(canResend(active), false)
+  for (const role of ['hq', 'website', 'coach', 'parent']) assert.equal(canResend({ ...waiting, role }), true)
+})
+test('resend: a second resend within two minutes waits', () => {
+  const now = new Date('2026-12-03T12:07:00Z')
+  assert.equal(resendWaitSeconds('2026-12-03T12:06:30Z', now), 90)
+  assert.equal(resendWaitSeconds(new Date(now.getTime() - RESEND_GAP_MS).toISOString(), now), 0)
+  assert.equal(resendWaitSeconds(null, now), 0)
+})
+test('resend route: refuses revoked invites, waits between sends, logs, sends a fresh invite', () => {
+  const route = readFileSync(new URL('../../src/app/api/impact/members/route.ts', import.meta.url), 'utf8')
+  const resend = route.slice(route.indexOf("action === 'resend'"))
+  assert.match(resend, /if \(i\.revoked_at\) return/)
+  assert.match(resend, /resendWaitSeconds\(/)
+  assert.ok(resend.indexOf('resendWaitSeconds(') < resend.indexOf('sendInvite('))
+  assert.match(resend, /logSettingsEvent\(admin, hqId, user\.id, 'people', \{ action: 'resend invite'/)
+  const card = readFileSync(new URL('../../src/app/tenproject/[slug]/_components/MembersCard.tsx', import.meta.url), 'utf8')
+  assert.match(card, /canResend\(l\) &&/)
+  assert.match(card, /Invite re-sent to/)
 })
 
 test('bulk: skips logins, waiting invites, no email and unsubscribed', () => {
