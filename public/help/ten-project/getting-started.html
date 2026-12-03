@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ten Project portal: getting started</title><meta name="description" content="Everything you need to get going with the Ten Project portal, from first sign-in to a normal week."><meta name="robots" content="noindex">
+<style>
+:root{--red:#D7262C;--ink:#111;--muted:#5b6170;--line:#e6e6e6;--bg:#fff;--soft:#f6f6f4}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+header{border-bottom:1px solid var(--line);background:#fff;position:sticky;top:0;z-index:5}
+.bar{max-width:860px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:16px;justify-content:space-between}
+.bar img{height:44px;width:auto;display:block}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+nav a{font-weight:700;font-size:14px;color:var(--ink);text-decoration:none;padding:7px 12px;border-radius:999px;border:1px solid var(--line)}
+nav a.on{background:var(--red);border-color:var(--red);color:#fff}
+main{max-width:860px;margin:0 auto;padding:28px 16px 56px}
+h1{font-size:30px;line-height:1.2;margin:0 0 12px;letter-spacing:-.01em}
+.lead{font-size:18px;color:#2b2f38;margin:0 0 8px}
+.toc{background:var(--soft);border-radius:12px;padding:14px 18px;margin:22px 0 8px}
+.toc b{display:block;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:6px}
+.toc ol{margin:0;padding-left:20px}.toc a{color:var(--ink)}
+h2{font-size:22px;margin:40px 0 10px;padding-top:6px;border-top:3px solid var(--red);display:inline-block}
+p{margin:0 0 14px}
+ul,ol{padding-left:22px;margin:0 0 16px}li{margin:4px 0}
+a{color:var(--red);font-weight:600}
+strong{font-weight:700}
+.tbl{overflow-x:auto;margin:8px 0 18px;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{background:var(--soft);font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+tr:last-child td{border-bottom:0}
+footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+footer .bar{justify-content:space-between;flex-wrap:wrap}
+@media (max-width:560px){h1{font-size:25px}.bar img{height:36px}.lead{font-size:17px}}
+@media print{header{position:static}nav,.toc{display:none}h2{break-after:avoid}a{color:var(--ink)}}
+</style></head><body>
+<header><div class="bar"><img src="data:image/png;base64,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" alt="Ten Project"><nav><a href="getting-started.html" class="on">Getting started</a><a href="faq.html" class="">FAQ</a></nav></div></header>
+<main><h1>Ten Project portal: getting started</h1>
+<p class="lead">Everything Ten Project needs to run the programme is in one place: schools, weekend families, coaches, emails and both websites. This guide takes you from your first sign-in to a normal week. The <strong>Getting started</strong> checklist on Overview tracks your first steps for you.</p>
+<div class="toc"><b>On this page</b><ol><li><a href="#signing-in">Signing in</a></li><li><a href="#your-first-hour-settings">Your first hour: Settings</a></li><li><a href="#getting-your-data-in">Getting your data in</a></li><li><a href="#families-joining">Families joining</a></li><li><a href="#emails-newsletter-automations-and-inbox">Emails: newsletter, automations and inbox</a></li><li><a href="#your-websites">Your websites</a></li><li><a href="#week-to-week">Week to week</a></li><li><a href="#data-protection-and-getting-help">Data protection and getting help</a></li></ol></div>
+
+<h2 id="signing-in">Signing in</h2>
+<p>Go to <strong>lumiosports.com/impact/ten-project</strong> and sign in with your Ten Project email. There's no password: you're emailed a 6-digit code each time.</p>
+<ul>
+<li>The portal opens on <strong>Overview</strong>, your programme at a glance. The menu on the left holds every section.</li>
+<li><strong>Website</strong> opens the website editor at lumiosports.com/impact/ten-project/editor. Bookmark it.</li>
+<li><strong>Sign out</strong> is at the bottom of the menu. Sign out on shared computers.</li>
+</ul>
+<p>Only people you invite can sign in. Families and coaches get their own simpler views and never see HQ.</p>
+<h2 id="your-first-hour-settings">Your first hour: Settings</h2>
+<p>Open <strong>Settings</strong> at the bottom of the menu and work down this list. Each section saves on its own, and every change is recorded in <strong>Change history</strong>. The Getting started checklist on Overview ticks these off as you go; hide it any time and reopen it from Settings → Help.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Order</th>
+<th>Settings section</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Organisation</td>
+<td>Check the name, address, contact email and safeguarding lead. Upload your logo (PNG, JPEG or WebP, up to 2 MB). Add the <strong>privacy policy link</strong>: the family sign-up page stays closed until it's set.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Organisation → Social links</td>
+<td>Add your Facebook, Instagram, X and YouTube addresses. They appear in newsletter footers and on your website.</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Messaging</td>
+<td>Check the sender and where replies go. Set quiet hours and your <strong>brand voice</strong> (tone, words to use and avoid), which the AI follows. Press <strong>Send me a test email</strong>.</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Messaging → Weekly newsletter</td>
+<td>Set the REGISTER NOW link, your "Why come?" lines and the footer sentence.</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Venues &amp; sessions</td>
+<td>Add your <strong>term dates</strong>. "This term" figures across the portal follow them.</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Welcome pack &amp; booklet</td>
+<td>Set what each child receives and which items are paid for. Import or edit the Activity Booklet and upload the printed PDF.</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Modules</td>
+<td>Switch off anything you don't use; it disappears from the menu.</td>
+</tr>
+<tr>
+<td>8</td>
+<td>People &amp; access</td>
+<td>See who can sign in. Invite an HQ colleague or a website-only editor by email, and revoke access when someone leaves.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="getting-your-data-in">Getting your data in</h2>
+<p>The quickest way to load schools, venues, coaches, families and registers is the importer in <strong>Settings → Data</strong>.</p>
+<ol>
+<li>Press <strong>Download the template</strong>. It has one tab per kind of record, a note under every heading and an example row.</li>
+<li>Fill it in and upload it. Other spreadsheets, PDFs, Word files and photos of lists also work: the AI reads them.</li>
+<li>Check <strong>What will happen</strong>: how many records are new, updated, skipped or need review. Untick anything you don't want. Nothing is saved yet.</li>
+<li>Press <strong>Import</strong>. The portal updates straight away. If the file has no email-consent column, families come in without newsletter consent; tick the box only if you can show they opted in.</li>
+<li>Changed your mind? <strong>Undo this import</strong> in Import history removes exactly what it added.</li>
+</ol>
+<p>To add or change one record, use <strong>Add</strong> or <strong>Edit</strong> on its own page: Schools, Venues, Coaches or Families. The same checks apply as for the importer, and every save is recorded.</p>
+<h2 id="families-joining">Families joining</h2>
+<p>Families sign themselves up for the weekend sessions at <strong>lumiosports.com/impact/ten-project/join</strong>. Find the link in <strong>Community → Sign-up page</strong>, with Copy and Open buttons. Where QR check-in is on, each venue also has a printable QR poster.</p>
+<ul>
+<li><strong>What the form asks:</strong> parent name, email, mobile (optional), each child's name and date of birth, anything the coach should know (medical, SEN(D)) and which venue.</li>
+<li><strong>Consents:</strong> the data consent is required. If they write anything for the coach, a separate health consent is required too. Photos and email news are their choice, and both boxes start unticked. Session emails go to every family who signed up; the newsletter only to those who ticked email news.</li>
+<li><strong>Straight after:</strong> the family gets a welcome email with their venue, day, time and address, plus a one-time link to the family app.</li>
+<li><strong>In the portal:</strong> the family appears in <strong>Community</strong> and <strong>Families</strong>. School families who tick "Coming at weekends too" are counted there as well, and are asked to pick their weekend venue in the family app.</li>
+<li><strong>The family app</strong> shows their booklet, sticker progress, sessions and messages. Use <strong>Switch view → Parent</strong> to see exactly what a family sees. Weekend families see their venue's next sessions, and on the day a "We're here" button that tells the coach they've arrived.</li>
+</ul>
+<h2 id="emails-newsletter-automations-and-inbox">Emails: newsletter, automations and inbox</h2>
+<p>Everything is in <strong>Communications</strong>. Until the day you move off Mailchimp, sending to families is switched off; you can build everything and send tests to yourself.</p>
+<p><strong>The weekly newsletter</strong></p>
+<ol>
+<li><strong>Newsletters → New newsletter → Weekly newsletter (full).</strong></li>
+<li>Press <strong>Write it with AI</strong>. It writes the subject ideas, preview line, headline, intro and closing from your venues, partners and brand voice. It never invents a session, a figure or a review.</li>
+<li>Add a hero photo and highlights (each photo needs alt text and the photo-consent tick). Mark any venue "No session this week". Pick a review and a partner spotlight.</li>
+<li>Use <strong>Preview as a family at</strong> to see a venue's "Your session this weekend" box, then <strong>Send me a test</strong>.</li>
+<li><strong>Schedule</strong> or <strong>Send now</strong> once sending is on.</li>
+</ol>
+<p><strong>Automations</strong> send on their own once switched on: new-family welcome (day 0, 1 and 7), welcome pack issued, session reminder, "We missed you", school programme week 1–10 and booklet-week nudge. Each has <strong>Edit</strong>, <strong>Send me a test</strong> and <strong>Who would get it today</strong>. A family gets at most one automated email a day, never in quiet hours.</p>
+<p><strong>Inbox</strong>: replies to any email, and messages from the family app, land here, one thread per family.</p>
+<p><strong>Audiences</strong> shows who each list reaches. Families who unsubscribed or never consented are always left out.</p>
+<h2 id="your-websites">Your websites</h2>
+<p>Open <strong>Website</strong> in the menu, or go straight to <strong>lumiosports.com/impact/ten-project/editor</strong>. The switcher at the top chooses the site. The Ten Project Foundation shows its own colour strip and "a separate charity" note, so you always know which one you're editing.</p>
+<ol>
+<li><strong>Pages</strong>: pick a page or <strong>Add a page</strong>. The page with an empty address is the home page.</li>
+<li><strong>Edit blocks</strong>: each block is a short form (hero, heading, text, image, buttons, cards, stats, FAQ, quote, sessions, contact form and more). Add, move, hide or remove blocks; the live preview updates as you type. Text in **stars** shows in the accent colour.</li>
+<li><strong>Page details</strong>: the menu name, address, search title (60 characters) and description (160), with a Google preview.</li>
+<li><strong>Publish</strong>: the dialog names the site. Every visible page goes live together, and the previous version is kept.</li>
+<li><strong>History</strong> restores any earlier version of a page. <strong>Publish log</strong> switches the whole site back, and <strong>Download site</strong> gives you a ZIP of it.</li>
+</ol>
+<p><strong>Photos</strong>: every photo needs alt text and a tick confirming everyone identifiable has given photo consent. Location and camera data are removed automatically. A photo marked "consent to confirm" or a figure marked "To be confirmed" can be previewed, but won't publish to a public site until it's confirmed.</p>
+<p>The layout, colours, header and footer are each site's design, set by Lumio, so nothing you type can break the look.</p>
+<h2 id="week-to-week">Week to week</h2>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Use it to</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Overview</td>
+<td>See the term's headline figures and <strong>Needs attention</strong>: missing registers, renewals, DBS or first-aid expiries, fundraising triggers. Each figure and item opens the right page.</td>
+</tr>
+<tr>
+<td>Schools</td>
+<td>Open a school for its programme, contacts, cohorts, attendance, Partnerships Network readiness and welcome packs.</td>
+</tr>
+<tr>
+<td>Welcome packs</td>
+<td>On a school's page, press <strong>Issue welcome pack</strong>, choose the T-shirt size, record any racket payment, issue. Stock comes off automatically.</td>
+</tr>
+<tr>
+<td>Equipment &amp; Kit</td>
+<td><strong>Receive stock</strong> when deliveries arrive; the restock list shows what's low. Build a kit list for each session type and track inventory, with low-stock warnings.</td>
+</tr>
+<tr>
+<td>Coaches</td>
+<td>DBS, first aid and safeguarding with expiry warnings (set the safeguarding renewal period in Settings → Organisation). Assign coaches to weekend venues; they take registers in their own view, up to 7 days after a session.</td>
+</tr>
+<tr>
+<td>Community</td>
+<td>Weekend families, visits, lapsed families and the waiting list. Take a weekend register from the venue's page (<strong>Take today's register</strong>): tap each child present or absent, confirm families who tapped "We're here", and add walk-ins.</td>
+</tr>
+<tr>
+<td>Leads</td>
+<td>Three pipelines: schools, funders, coaches &amp; providers. Add a lead, set a follow-up, move it through the stages; every move is recorded.</td>
+</tr>
+<tr>
+<td>Insights</td>
+<td>Funder-ready figures from your registers: reach, attendance, demographics, compliance, packs. <strong>Export funder pack</strong> and <strong>Bid narrative</strong> at the top.</td>
+</tr>
+<tr>
+<td>Sport Network</td>
+<td>Each school's readiness for the PE &amp; School Sport Partnerships Network, with key dates and official guidance.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="data-protection-and-getting-help">Data protection and getting help</h2>
+<p>Ten Project is the controller of its families' data; Lumio is the processor. Everything is in <strong>Settings → Data</strong>:</p>
+<ul>
+<li><strong>Export everything</strong>: a ZIP of all your records, one spreadsheet per table. The link goes only to your own sign-in email, works only for you, and the file is deleted after 7 days.</li>
+<li><strong>Erase a family</strong>: when a family asks to be erased, find them, type ERASE and confirm. Names, contact details, notes, medical and SEN(D) information, messages and logins go. Year group, school, attendance, fees and stickers stay without names, so your totals still add up. It can't be undone.</li>
+<li><strong>Change history</strong> (in Settings) records who changed what, and when.</li>
+</ul>
+<p><strong>Help</strong>: Settings → Help emails Lumio support. Say which page you were on and what you expected; please don't include children's details. The <a href="faq.html">FAQ</a> covers the common questions.</p>
+</main>
+<footer><div class="bar"><span>Ten Project portal help · updated December 2026</span><span>Questions? Settings → Help in the portal.</span></div></footer>
+</body></html>

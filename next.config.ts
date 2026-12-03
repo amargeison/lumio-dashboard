@@ -113,6 +113,15 @@ const nextConfig: NextConfig = {
       source: '/opt/:path*',
       headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
     },
+    // Portal help pages for an org's staff (getting started, FAQ): public static pages,
+    // linked from invite emails and Settings → Help, but never in search results.
+    {
+      source: '/help/:path*',
+      headers: [
+        { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        { key: 'Cache-Control', value: 'public, max-age=300' },
+      ],
+    },
     // Allow service worker to be served (with its own short TTL so SW updates propagate quickly)
     {
       source: '/sw.js',
