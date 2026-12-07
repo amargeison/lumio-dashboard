@@ -4,7 +4,7 @@
 //
 // Google files are exported: Sheets as .xlsx, Docs as .docx (or PDF where only a PDF will
 // do), Slides as PDF. Other files download as they are. Everything happens in the browser
-// with a drive.file token (only the file the person picks), used once and revoked. No
+// with a drive.file token (only the file the person picks), never stored. No
 // database here, so the rules run the same in the browser and the tests.
 
 export type DriveTarget = 'import' | 'leads' | 'booklet-pdf' | 'booklet-json' | 'logo' | 'photo' | 'newsletter-photo'

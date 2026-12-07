@@ -76,14 +76,14 @@ test('the log: which upload and the file name, nothing else', () => {
   const route = read('src/app/api/impact/drive/log/route.ts')
   assert.match(route, /logSettingsEvent\(serviceDb\(\), hqId, userId, 'data', \{ action: 'google drive import', target: entry\.target, file: entry\.file \}\)/)
 })
-test('the token stays in the browser, is revoked after the download, and is never stored', () => {
+test('the token stays in the browser and is never stored or revoked', () => {
   const btn = read('src/app/tenproject/[slug]/_components/DriveButton.tsx')
   const logCall = btn.slice(btn.indexOf("'/api/impact/drive/log'"), btn.indexOf("'/api/impact/drive/log'") + 200)
   assert.ok(!/token/i.test(logCall), 'the log request carries no token')
   assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(btn))
-  assert.ok(btn.indexOf('revoke(token)   // done with Google') > btn.indexOf('await res.blob()'))
-  assert.ok(btn.indexOf('revoke(token)   // done with Google') < btn.indexOf('await onFile(file)'))
-  assert.match(btn, /Action\.CANCEL\) \{ revoke\(token\)/)
+  // Revoking also removes the consent, so Google would ask again on every pick (7 Dec decision).
+  assert.ok(!/oauth2\.revoke|useRef<string|setToken/.test(btn), 'the token is neither revoked nor kept')
+  assert.match(btn, /requestAccessToken\(\{ prompt: '' \}\)/)
 })
 test('Impact’s own Google project: its own settings, nothing from Coach', () => {
   const cfg = read('src/app/api/impact/drive/config/route.ts')

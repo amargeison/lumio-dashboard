@@ -4,8 +4,10 @@
 // (drive.file: the portal sees only the file they choose, never the rest of their Drive),
 // picks a file, and the browser downloads it (Google files exported, see drive-pick.ts)
 // and hands it to the upload's own handler, exactly as if it came from the computer. The
-// Google token never leaves the browser and is revoked straight after. The pick is logged
-// (who, which upload, the file name). Hidden when Impact's Google project isn't set up.
+// Google token never leaves the browser and is never stored: it's dropped after the pick
+// and runs out within the hour (not revoked, since revoking also removes the consent and
+// Google would ask again on every pick). The pick is logged (who, which upload, the file
+// name). Hidden when Impact's Google project isn't set up.
 
 import React, { useEffect, useRef, useState } from 'react'
 import { impactFetch } from '@/lib/impact/org-scope'
@@ -18,7 +20,7 @@ interface TokenResponse { access_token?: string; error?: string }
 interface TokenClient { requestAccessToken: (o?: { prompt?: string }) => void }
 interface PickerDocRaw { id: string; name: string; mimeType: string; sizeBytes?: number | string }
 type GoogleNs = {
-  accounts: { oauth2: { initTokenClient: (c: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: (e: { type?: string }) => void }) => TokenClient; revoke: (t: string, done?: () => void) => void } }
+  accounts: { oauth2: { initTokenClient: (c: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: (e: { type?: string }) => void }) => TokenClient } }
   picker: {
     PickerBuilder: new () => PickerBuilder; DocsView: new (id?: unknown) => DocsView; ViewId: { DOCS: unknown }
     Action: { PICKED: string; CANCEL: string }; Feature: { SUPPORT_DRIVES: unknown }; DocsViewMode: { LIST: unknown }
@@ -91,10 +93,6 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
 
   if (!cfg?.on) return null
 
-  // Once per token: straight after the download, or on cancel or failure.
-  const revoked = new Set<string>()
-  const revoke = (token: string) => { if (revoked.has(token)) return; revoked.add(token); try { window.google?.accounts.oauth2.revoke(token) } catch { /* it runs out within the hour anyway */ } }
-
   function start() {
     if (!client.current || busy) return
     setNote(null); setBusy('Signing in to Google…')
@@ -114,7 +112,7 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
       .setOAuthToken(token).setDeveloperKey(cfg!.apiKey!).setAppId(cfg!.appId!)
       .setOrigin(window.location.origin).setTitle('Choose a file')
       .setCallback(d => {
-        if (d.action === g.picker.Action.CANCEL) { revoke(token); setBusy(''); return }
+        if (d.action === g.picker.Action.CANCEL) { setBusy(''); return }
         if (d.action !== g.picker.Action.PICKED || !d.docs?.[0]) return
         void fetchPicked(token, d.docs[0])
       })
@@ -130,7 +128,6 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
       const res = await fetch(plan.url, { headers: { Authorization: `Bearer ${token}` } })
       if (!res.ok) { setNote({ ok: false, text: driveFetchError(res.status, plan.exported) }); return }
       const blob = await res.blob()
-      revoke(token)   // done with Google before the upload's own handler runs
       const tooBig = driveSizeProblem(blob.size, plan.fileName, target)
       if (tooBig) { setNote({ ok: false, text: tooBig }); return }
       const file = new File([blob], plan.fileName, { type: plan.mime })
@@ -142,7 +139,7 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
     } catch {
       setNote({ ok: false, text: 'The file couldn’t be fetched from Drive. Please try again.' })
     } finally {
-      revoke(token); setBusy('')
+      setBusy('')
     }
   }
 
