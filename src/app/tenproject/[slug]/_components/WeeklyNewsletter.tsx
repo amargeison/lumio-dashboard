@@ -21,6 +21,7 @@ import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 import { WEEKLY_LIMITS, nextDate, longDate, namesPartner, noteShownPartners, type WeeklyContent, type WeeklyData, type WeeklyPhoto } from '@/lib/impact/weekly'
 import { cleanVenueRow } from '@/lib/impact/session-time'
+import DriveButton from './DriveButton'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 9px', fontSize: 11 }
@@ -33,6 +34,7 @@ export function PhotoPicker({ onPick, onClose }: { onPick: (id: string) => void;
   const [images, setImages] = useState<LibImage[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [fileKey, setFileKey] = useState(0)   // clears the computer-file box when a Drive photo is picked
   const [alt, setAlt] = useState('')
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -81,7 +83,10 @@ export function PhotoPicker({ onPick, onClose }: { onPick: (id: string) => void;
       <div style={{ display: 'grid', gap: 12 }}>
         <Card style={{ padding: 12, background: '#F7F5F2' }}>
           <div style={{ fontSize: 12.5, fontWeight: 900, color: TP_DARK, marginBottom: 6 }}><ImagePlus size={14} style={{ verticalAlign: '-2px', marginRight: 5 }} />Add a photo</div>
-          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 12.5, color: TP_DARK }} />
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <input key={fileKey} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 12.5, color: TP_DARK }} />
+            <DriveButton target="newsletter-photo" onFile={f => { setFileKey(k => k + 1); setFile(f) }} />
+          </div>
           <label style={{ display: 'block', marginTop: 8 }}><span style={formLabel}>Describe the photo (alt text, required)</span>
             <input value={alt} maxLength={250} onChange={e => setAlt(e.target.value)} placeholder="e.g. Parents and children playing a rally game on court" style={formField} /></label>
           <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8, fontSize: 12, color: TP_DARK, cursor: 'pointer' }}>

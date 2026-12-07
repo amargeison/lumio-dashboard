@@ -13,6 +13,7 @@ import { sb, usePackAccess } from './PackIssue'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 import { longDate } from '@/lib/impact/compliance'
 import { MAX_BOOKLET_PDF_BYTES, pdfSize, printKitLine } from '@/lib/impact/booklet-pdf'
+import DriveButton from './DriveButton'
 
 /** Opens the tab first, so a phone doesn't treat it as a pop-up once the link comes back. */
 export async function openBookletPdf(hqId: string) {
@@ -65,6 +66,7 @@ export default function BookletPdfCard({ printKit = false, bare = false, title =
       {b?.pdf_path && <button onClick={open} style={buttonSecondary}><ExternalLink size={13} /> Open</button>}
       {canEdit && <button onClick={() => input.current?.click()} disabled={busy} style={buttonPrimary}><Upload size={13} /> {busy ? 'Uploading…' : b?.pdf_path ? 'Replace' : 'Upload PDF'}</button>}
       <input ref={input} type="file" accept="application/pdf" aria-label="Booklet PDF" onChange={e => upload(e.target.files?.[0])} style={{ display: 'none' }} />
+      {canEdit && <DriveButton target="booklet-pdf" disabled={busy} onFile={upload} />}
     </div>
     {msg && <div role="status" style={{ fontSize: 12, color: msg.bad ? TP_RED : '#187A3C', marginTop: 8 }}>{msg.text}</div>}
   </>)

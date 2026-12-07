@@ -16,6 +16,7 @@ import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { impactFetch, ORG_HEADER } from '@/lib/impact/org-scope'
 import { BANDS, BLOCK_LABELS, BLOCK_TYPES, BUTTON_STYLES, CALLOUT_STYLES, CARD_ICONS, CARD_STYLES, LIMITS, STATS_STYLES, TEXT_STYLES, cleanBlocks, emptyBlock, slugify, unconfirmedItems, type Block, type BlockProblem, type BlockType, type ButtonSpec, type Link } from '@/lib/impact/site-blocks'
 import { renderPage, type RenderSite, type SessionLine } from '@/lib/impact/site-render'
+import DriveButton from './DriveButton'
 
 interface SiteLite { id: string; slug: string; name: string; colour: string; note: string | null; publicUrl: string; noindex: boolean; orgSlug: string | null; hqId: string }
 interface PageRow { id: string; path: string; title: string; menu_order: number; in_menu: boolean; hidden: boolean; draft: Block[]; seo_title: string; seo_description: string; published_version_id: string | null; updated_at: string; updatedBy: string | null; changed: boolean }
@@ -607,6 +608,7 @@ function PublishLog({ data, onChanged }: { data: SiteData; onChanged: (t: string
 // ── Photos ──────────────────────────────────────────────────────────────────
 function Photos({ siteId, hqId, images, canWithdraw, onChanged, onPick }: { siteId: string; hqId?: string; images: Img[]; canWithdraw: boolean; onChanged: () => void; onPick?: (i: Img) => void }) {
   const [file, setFile] = useState<File | null>(null)
+  const [fileKey, setFileKey] = useState(0)   // clears the computer-file box when a Drive photo is picked
   const [alt, setAlt] = useState('')
   const [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -656,7 +658,10 @@ function Photos({ siteId, hqId, images, canWithdraw, onChanged, onPick }: { site
       {!images.filter(i => !i.withdrawn_at).length && <div style={hint}>No photos yet.</div>}
       <div style={{ borderTop: '1px solid #F0EBE5', marginTop: 12, paddingTop: 10, display: 'grid', gap: 8 }}>
         <div style={{ fontSize: 11, fontWeight: 900, color: '#8A847E' }}>ADD A PHOTO</div>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 13, color: TP_DARK }} />
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <input key={fileKey} type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] ?? null)} style={{ fontSize: 13, color: TP_DARK }} />
+          <DriveButton target="photo" site={siteId} disabled={busy} onFile={f => { setFileKey(k => k + 1); setFile(f) }} />
+        </div>
         <label><span style={formLabel}>Alt text: what the photo shows (required)</span><input value={alt} maxLength={250} onChange={e => setAlt(e.target.value)} style={formField} /></label>
         <label style={{ fontSize: 12, display: 'flex', gap: 6, alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} /> Everyone identifiable in this photo has given photo consent</label>
         <div style={hint}>Photos are resized (at most 2,000 px wide), saved as WebP and stripped of all hidden data such as location. Up to 10 MB.</div>

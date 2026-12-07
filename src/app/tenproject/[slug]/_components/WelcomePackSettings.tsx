@@ -15,6 +15,7 @@ import { pounds, type Booklet, type BookletWarmUp, type PackItem } from '@/lib/i
 import { sb, usePackAccess } from './PackIssue'
 import BookletPdfCard from './BookletPdfCard'
 import { MAX_BOOKLET_JSON_BYTES, httpsUrl, readBookletJson } from '@/lib/impact/booklet-import'
+import DriveButton from './DriveButton'
 
 const small: React.CSSProperties = { ...buttonSecondary, padding: '5px 8px', fontSize: 11 }
 const blankBooklet = (): Booklet => ({ title: '', intro: '', weeks: Array.from({ length: 10 }, (_, i) => ({ week: i + 1, title: '', focus: '', home_task: '' })), stickers: [] })
@@ -139,6 +140,7 @@ function BookletEditor({ canEdit }: { canEdit: boolean }) {
         <SectionTitle sub="What families see, week by week"><BookOpen size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Activity Booklet</SectionTitle>
         {canEdit && <button onClick={() => picker.current?.click()} style={buttonSecondary}><FileUp size={13} /> Import booklet JSON</button>}
         <input ref={picker} type="file" accept="application/json,.json" aria-label="Booklet JSON" onChange={e => chooseFile(e.target.files?.[0])} style={{ display: 'none' }} />
+        {canEdit && <DriveButton target="booklet-json" label="Booklet JSON from Drive" onFile={chooseFile} />}
       </div>
       {fileProblems.length > 0 && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginBottom: 10 }}><strong>That file wasn’t imported.</strong>{fileProblems.slice(0, 8).map(p => <div key={p}>{p}</div>)}{fileProblems.length > 8 && <div>And {fileProblems.length - 8} more.</div>}</div>}
       <div style={{ display: 'grid', gap: 10 }}>
