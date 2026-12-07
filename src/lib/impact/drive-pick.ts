@@ -126,5 +126,7 @@ export function signInProblem(code: string | undefined): string {
 }
 
 // Google's file chooser draws its own dialog on the page (.picker-dialog, z-index ~1001 by default); this keeps
-// it above the portal's modals and side panels.
-export const PICKER_ON_TOP_CSS = '.picker-dialog-bg{z-index:2147483000!important}.picker-dialog{z-index:2147483001!important}'
+// it above the portal's modals and side panels. Fixed, not Google's absolute: the portal scrolls on <html> and
+// Google places the dialog as if the page were at the top, so on a scrolled page (Settings → Data) it sat above
+// the screen with its tabs out of reach. Google's top is already worked out against the window, so fixed is right.
+export const PICKER_ON_TOP_CSS = '.picker-dialog-bg{position:fixed!important;inset:0!important;z-index:2147483000!important}.picker-dialog{position:fixed!important;z-index:2147483001!important}'
