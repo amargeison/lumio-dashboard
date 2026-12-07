@@ -11,26 +11,42 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { impactFetch } from '@/lib/impact/org-scope'
-import { DRIVE_SCOPE, drivePlan, driveFetchError, driveSizeProblem, pickerMimeTypes, type DriveTarget, type PickedDoc } from '@/lib/impact/drive-pick'
+import { DRIVE_SCOPE, drivePlan, driveFetchError, driveSizeProblem, pickerMimeTypes, signInProblem, PICKER_ON_TOP_CSS, type DriveTarget, type PickedDoc } from '@/lib/impact/drive-pick'
 import { buttonSecondary } from './ui'
 import { TP_RED } from '@/data/tenproject/demo-data'
 
 interface DriveConfig { on: boolean; clientId?: string; apiKey?: string; appId?: string }
-interface TokenResponse { access_token?: string; error?: string }
+interface TokenResponse { access_token?: string; error?: string; error_description?: string; scope?: string }
 interface TokenClient { requestAccessToken: (o?: { prompt?: string }) => void }
 interface PickerDocRaw { id: string; name: string; mimeType: string; sizeBytes?: number | string }
 type GoogleNs = {
-  accounts: { oauth2: { initTokenClient: (c: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: (e: { type?: string }) => void }) => TokenClient } }
+  accounts: { oauth2: {
+    initTokenClient: (c: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: (e: { type?: string; message?: string }) => void }) => TokenClient
+    hasGrantedAllScopes?: (r: TokenResponse, ...scopes: string[]) => boolean
+  } }
   picker: {
-    PickerBuilder: new () => PickerBuilder; DocsView: new (id?: unknown) => DocsView; ViewId: { DOCS: unknown }
-    Action: { PICKED: string; CANCEL: string }; Feature: { SUPPORT_DRIVES: unknown }; DocsViewMode: { LIST: unknown }
+    PickerBuilder: new () => PickerBuilder; DocsView: new (id?: unknown) => DocsView; View: new (id: unknown) => PickerView
+    ViewId: { DOCS: unknown; RECENTLY_PICKED?: unknown }
+    Action: { PICKED: string; CANCEL: string }; DocsViewMode: { LIST: unknown }
   }
 }
-interface DocsView { setMimeTypes(m: string): DocsView; setIncludeFolders(b: boolean): DocsView; setSelectFolderEnabled(b: boolean): DocsView; setEnableDrives(b: boolean): DocsView; setMode(m: unknown): DocsView }
+type PickerView = object
+interface DocsView extends PickerView {
+  setMimeTypes(m: string): DocsView; setIncludeFolders(b: boolean): DocsView; setSelectFolderEnabled(b: boolean): DocsView
+  setEnableDrives(b: boolean): DocsView; setOwnedByMe(b: boolean): DocsView; setMode(m: unknown): DocsView; setLabel?(l: string): DocsView
+}
 interface PickerBuilder {
-  addView(v: DocsView): PickerBuilder; setOAuthToken(t: string): PickerBuilder; setDeveloperKey(k: string): PickerBuilder; setAppId(a: string): PickerBuilder
-  setCallback(f: (d: { action: string; docs?: PickerDocRaw[] }) => void): PickerBuilder; enableFeature(f: unknown): PickerBuilder; setTitle(t: string): PickerBuilder
+  addView(v: PickerView): PickerBuilder; setOAuthToken(t: string): PickerBuilder; setDeveloperKey(k: string): PickerBuilder; setAppId(a: string): PickerBuilder
+  setCallback(f: (d: { action: string; docs?: PickerDocRaw[] }) => void): PickerBuilder; setTitle(t: string): PickerBuilder
   setOrigin(o: string): PickerBuilder; build(): { setVisible(b: boolean): void }
+}
+
+// Google's file chooser draws its own dialog on the page: kept above the portal's modals and side panels.
+function pickerOnTop() {
+  if (document.getElementById('lumio-picker-on-top')) return
+  const st = document.createElement('style')
+  st.id = 'lumio-picker-on-top'; st.textContent = PICKER_ON_TOP_CSS
+  document.head.appendChild(st)
 }
 declare global { interface Window { google?: GoogleNs; gapi?: { load: (lib: string, cb: () => void) => void } } }
 
@@ -71,7 +87,9 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const client = useRef<TokenClient | null>(null)
-  const pending = useRef<((t: string | null, why?: string) => void) | null>(null)
+  const waiting = useRef(false) // a sign-in is under way and hasn't been answered
+  const watch = useRef<(() => void) | null>(null) // removes the watchdog's listener and timer
+  const answerRef = useRef<(t: string | null, why?: string) => void>(() => {})
 
   useEffect(() => { let on = true; void loadConfig().then(c => { if (on) setCfg(c) }); return () => { on = false } }, [])
   // Load Google's scripts ahead, so the click can open the sign-in window straight away
@@ -83,40 +101,93 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
       if (!on || !window.google) return
       client.current = window.google.accounts.oauth2.initTokenClient({
         client_id: cfg.clientId!, scope: DRIVE_SCOPE,
-        callback: r => { pending.current?.(r.access_token && !r.error ? r.access_token : null, r.error); pending.current = null },
-        error_callback: e => { pending.current?.(null, e?.type); pending.current = null },
+        // Every answer goes to this render's answer() (answerRef): a token opens the chooser, anything else says why.
+        callback: r => {
+          const g = window.google
+          if (r.error || !r.access_token) return answerRef.current(null, r.error || 'no_token')
+          if (g?.accounts.oauth2.hasGrantedAllScopes && !g.accounts.oauth2.hasGrantedAllScopes(r, DRIVE_SCOPE)) return answerRef.current(null, 'no_scope')
+          answerRef.current(r.access_token)
+        },
+        error_callback: e => answerRef.current(null, e?.type || 'unknown'),
       })
       setReady(true)
     }).catch(e => { if (on) setNote({ ok: false, text: e instanceof Error ? e.message : 'Google Drive isn’t available right now.' }) })
     return () => { on = false }
   }, [cfg])
 
-  if (!cfg?.on) return null
+  // The watchdog: after the click, coming back to this page (the Google window closed) with no answer
+  // from Google within a few seconds clears "Signing in…" and says so. A token that still arrives later
+  // opens the chooser as normal.
+  useEffect(() => () => { watch.current?.() }, [])
+  function stopWatch() { watch.current?.(); watch.current = null }
+
+  // The end of every sign-in: a token opens the chooser; anything else clears "Signing in…" and says why.
+  function answer(token: string | null, why?: string) {
+    stopWatch()
+    if (!waiting.current) {
+      // An answer after the watchdog gave up: a token still opens the chooser; a late error changes nothing.
+      if (!token) return
+    }
+    waiting.current = false
+    if (!token) { setBusy(''); setNote({ ok: false, text: signInProblem(why) }); return }
+    setNote(null)
+    try {
+      openPicker(token)
+    } catch {
+      setBusy(''); setNote({ ok: false, text: signInProblem('picker_failed') })
+    }
+  }
 
   function start() {
     if (!client.current || busy) return
     setNote(null); setBusy('Signing in to Google…')
-    pending.current = (token, why) => {
-      if (!token) { setBusy(''); if (why && why !== 'popup_closed') setNote({ ok: false, text: 'Google sign-in didn’t finish. Try again.' }); return }
-      openPicker(token)
+    waiting.current = true
+    stopWatch()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const onFocus = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        if (!waiting.current) return
+        waiting.current = false
+        stopWatch()
+        setBusy(''); setNote({ ok: false, text: signInProblem('no_answer') })
+      }, 4000)
     }
-    client.current.requestAccessToken({ prompt: '' })
+    window.addEventListener('focus', onFocus)
+    watch.current = () => { window.removeEventListener('focus', onFocus); if (timer) clearTimeout(timer) }
+    try {
+      client.current.requestAccessToken({ prompt: '' })
+    } catch {
+      answer(null, 'popup_failed_to_open')
+    }
   }
 
+  // Built only once the token is here. My Drive first, then Shared with me, Recent, and shared drives last;
+  // each shows only the kinds of file this upload takes (and folders, to look inside).
   function openPicker(token: string) {
     const g = window.google!
-    setBusy('Choose a file in the Google window…')
-    const view = new g.picker.DocsView(g.picker.ViewId.DOCS).setMimeTypes(pickerMimeTypes(target)).setIncludeFolders(true).setSelectFolderEnabled(false).setEnableDrives(true).setMode(g.picker.DocsViewMode.LIST)
-    const picker = new g.picker.PickerBuilder()
-      .addView(view).enableFeature(g.picker.Feature.SUPPORT_DRIVES)
+    const P = g.picker
+    const mimes = pickerMimeTypes(target)
+    const docs = (label: string) => {
+      const v = new P.DocsView(P.ViewId.DOCS).setMimeTypes(mimes).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(P.DocsViewMode.LIST)
+      return v.setLabel ? v.setLabel(label) : v
+    }
+    const builder = new P.PickerBuilder()
+      .addView(docs('My Drive').setOwnedByMe(true))
+      .addView(docs('Shared with me').setOwnedByMe(false))
+    if (P.ViewId.RECENTLY_PICKED) builder.addView(new P.View(P.ViewId.RECENTLY_PICKED))
+    builder.addView(docs('Shared drives').setEnableDrives(true))
+    const picker = builder
       .setOAuthToken(token).setDeveloperKey(cfg!.apiKey!).setAppId(cfg!.appId!)
-      .setOrigin(window.location.origin).setTitle('Choose a file')
+      .setOrigin(window.location.protocol + '//' + window.location.host).setTitle('Choose a file')
       .setCallback(d => {
-        if (d.action === g.picker.Action.CANCEL) { setBusy(''); return }
-        if (d.action !== g.picker.Action.PICKED || !d.docs?.[0]) return
+        if (d.action === P.Action.CANCEL) { setBusy(''); return }
+        if (d.action !== P.Action.PICKED || !d.docs?.[0]) return
         void fetchPicked(token, d.docs[0])
       })
       .build()
+    pickerOnTop()
+    setBusy('Choose a file in the Google window…')
     picker.setVisible(true)
   }
 
@@ -142,6 +213,11 @@ export default function DriveButton({ target, onFile, site, disabled, label = 'F
       setBusy('')
     }
   }
+
+  // Google's callbacks (set up once) reach this render's answer(), so a pick uses the current onFile.
+  useEffect(() => { answerRef.current = answer })
+
+  if (!cfg?.on) return null
 
   return (
     <span style={{ display: 'inline-grid', gap: 3, justifyItems: 'start' }}>

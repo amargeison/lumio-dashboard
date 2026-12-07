@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const { DRIVE_SCOPE, DRIVE_TARGETS, drivePlan, driveFileName, driveSizeProblem, driveFetchError, driveLogEntry, pickerMimeTypes, GOOGLE_SHEET, GOOGLE_DOC, GOOGLE_SLIDES } = await import('../../src/lib/impact/drive-pick.ts')
+const { DRIVE_SCOPE, DRIVE_TARGETS, drivePlan, driveFileName, driveSizeProblem, driveFetchError, driveLogEntry, pickerMimeTypes, signInProblem, PICKER_ON_TOP_CSS, GOOGLE_SHEET, GOOGLE_DOC, GOOGLE_SLIDES } = await import('../../src/lib/impact/drive-pick.ts')
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
@@ -97,4 +97,43 @@ test('every upload in the portal offers Drive', () => {
   for (const [f, t] of [['ImportCard', 'import'], ['BookletPdfCard', 'booklet-pdf'], ['LiveSettings', 'logo'], ['WebsiteTab', 'photo'], ['WeeklyNewsletter', 'newsletter-photo'], ['LeadsTab', 'leads'], ['WelcomePackSettings', 'booklet-json']]) {
     assert.match(read(`${C}${f}.tsx`), new RegExp(`<DriveButton target="${t}"`), f)
   }
+})
+
+test('the chooser: My Drive first, then Shared with me, Recent, shared drives last; built only with the token', () => {
+  const btn = read('src/app/tenproject/[slug]/_components/DriveButton.tsx')
+  const at = x => { const i = btn.indexOf(x); assert.ok(i >= 0, x); return i }
+  const order = [".addView(docs('My Drive').setOwnedByMe(true))", ".addView(docs('Shared with me').setOwnedByMe(false))", 'builder.addView(new P.View(P.ViewId.RECENTLY_PICKED))', "builder.addView(docs('Shared drives').setEnableDrives(true))"].map(at)
+  assert.deepEqual(order, [...order].sort((a, b) => a - b))
+  assert.match(btn, /new P\.DocsView\(P\.ViewId\.DOCS\)\.setMimeTypes\(mimes\)\.setIncludeFolders\(true\)\.setSelectFolderEnabled\(false\)\.setMode\(P\.DocsViewMode\.LIST\)/)
+  assert.match(btn, /const mimes = pickerMimeTypes\(target\)/, 'each button its own kinds of file')
+  assert.ok(!/SUPPORT_DRIVES/.test(btn), 'no deprecated feature turning the one view into shared drives only')
+  for (const k of ['.setOAuthToken(token)', '.setDeveloperKey(cfg!.apiKey!)', '.setAppId(cfg!.appId!)', ".setOrigin(window.location.protocol + '//' + window.location.host)"]) at(k)
+  // The chooser is built in openPicker, which only answer() calls, with a token.
+  assert.equal((btn.match(/openPicker\(/g) ?? []).length, 2, 'defined once, called once')
+  assert.match(btn, /if \(!token\) \{ setBusy\(''\); setNote\(\{ ok: false, text: signInProblem\(why\) \}\); return \}\n    setNote\(null\)\n    try \{\n      openPicker\(token\)/)
+})
+test('sign-in always ends: the chooser, or a line saying why; never stuck on "Signing in…"', () => {
+  const btn = read('src/app/tenproject/[slug]/_components/DriveButton.tsx')
+  // Google's own answers, all to answer(): an error, a missing token, an unticked Drive box, a popup problem.
+  assert.match(btn, /if \(r\.error \|\| !r\.access_token\) return answerRef\.current\(null, r\.error \|\| 'no_token'\)/)
+  assert.match(btn, /hasGrantedAllScopes\(r, DRIVE_SCOPE\)\) return answerRef\.current\(null, 'no_scope'\)/)
+  assert.match(btn, /error_callback: e => answerRef\.current\(null, e\?\.type \|\| 'unknown'\)/)
+  assert.match(btn, /answerRef\.current = answer/, 'the callbacks reach this render (fresh onFile)')
+  // The watchdog: back on the page with no answer in 4 s clears it; a late token still opens the chooser.
+  assert.match(btn, /window\.addEventListener\('focus', onFocus\)/)
+  assert.match(btn, /setBusy\(''\); setNote\(\{ ok: false, text: signInProblem\('no_answer'\) \}\)/)
+  assert.match(btn, /if \(!waiting\.current\) \{\n[^]*?if \(!token\) return/)
+  assert.match(btn, /catch \{\n      setBusy\(''\); setNote\(\{ ok: false, text: signInProblem\('picker_failed'\) \}\)/)
+  assert.match(btn, /catch \{\n      answer\(null, 'popup_failed_to_open'\)/)
+  for (const [code, re] of [['popup_failed_to_open', /blocked Google’s sign-in window\. Allow pop-ups/], ['popup_closed', /window was closed before it finished/], ['access_denied', /access wasn’t allowed/],
+    ['no_scope', /tick the Google Drive box/], ['no_answer', /didn’t finish\. If its window is still open/], ['picker_failed', /file chooser couldn’t open/], ['invalid_client', /didn’t finish \(invalid_client\)/], [undefined, /\(unknown error\)/]]) {
+    assert.match(signInProblem(code), re, String(code))
+  }
+})
+test('the chooser sits above the portal’s modals and side panels', () => {
+  const btn = read('src/app/tenproject/[slug]/_components/DriveButton.tsx')
+  assert.match(btn, /pickerOnTop\(\)\n    setBusy\('Choose a file in the Google window…'\)\n    picker\.setVisible\(true\)/)
+  const z = [...PICKER_ON_TOP_CSS.matchAll(/z-index:(\d+)/g)].map(m => Number(m[1]))
+  assert.ok(z.length === 2 && z.every(n => n > 100000), String(z))
+  assert.match(PICKER_ON_TOP_CSS, /^\.picker-dialog-bg\{[^}]+\}\.picker-dialog\{/)
 })

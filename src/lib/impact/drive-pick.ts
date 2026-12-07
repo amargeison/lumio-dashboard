@@ -110,3 +110,21 @@ export function driveLogEntry(target: unknown, fileName: unknown): { target: Dri
   const file = typeof fileName === 'string' ? fileName.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 160) : ''
   return file ? { target: target as DriveTarget, file } : null
 }
+
+// What the person sees when Google sign-in ends without a token. Every way it can end gets a line;
+// nothing is left on "Signing in…".
+export function signInProblem(code: string | undefined): string {
+  switch (code) {
+    case 'popup_failed_to_open': return 'Your browser blocked Google’s sign-in window. Allow pop-ups for this site, then try again.'
+    case 'popup_closed': return 'The Google sign-in window was closed before it finished. Try again when you’re ready.'
+    case 'access_denied': return 'Google access wasn’t allowed, so no file can be picked. Try again and choose Allow (Continue).'
+    case 'no_scope': return 'Google didn’t give access to the file you’d pick. Try again and tick the Google Drive box on Google’s screen.'
+    case 'no_answer': return 'Google sign-in didn’t finish. If its window is still open, finish there; otherwise try again.'
+    case 'picker_failed': return 'Google’s file chooser couldn’t open. Please try again.'
+    default: return `Google sign-in didn’t finish (${code || 'unknown error'}). Please try again.`
+  }
+}
+
+// Google's file chooser draws its own dialog on the page (.picker-dialog, z-index ~1001 by default); this keeps
+// it above the portal's modals and side panels.
+export const PICKER_ON_TOP_CSS = '.picker-dialog-bg{z-index:2147483000!important}.picker-dialog{z-index:2147483001!important}'
