@@ -33,6 +33,7 @@ import { emptyFound, finalise, type Found } from '@/lib/impact/import-tidy'
 import { downloadTemplate } from '@/lib/impact/import-template'
 import { splitTabs, applyPlans } from '@/lib/impact/import-read'
 import { readPackColumns } from '@/lib/impact/packs'
+import DriveButton from './DriveButton'
 import { recordLabel, MAX_IMPORT_ROWS, MAX_IMPORT_BYTES, type PlanTable, type Action } from '@/lib/impact/import-plan'
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods,.docx,.pdf,.png,.jpg,.jpeg,.webp'
@@ -144,7 +145,7 @@ export default function ImportCard() {
     } finally { setProgress('') }
   }
 
-  async function onFile(list: FileList | null) {
+  async function onFile(list: FileList | File[] | null) {
     const f = list?.[0]
     if (!f || !canImport) return
     setError(null); setDone(null); setReview(null); setFileName(f.name)
@@ -258,6 +259,10 @@ export default function ImportCard() {
               <Sparkles size={10} style={{ display: 'inline-block', verticalAlign: '-1px', marginRight: 3 }} />Other layouts, PDFs, Word and photos of lists are read by AI. Up to 10 MB and {n(MAX_IMPORT_ROWS)} rows. You’ll see what will happen before anything is saved.
             </div>
           </label>
+          {canImport && <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11.5, color: '#8A847E' }}>
+            <DriveButton target="import" disabled={phase !== 'idle'} onFile={f => onFile([f])} />
+            <span>A Google Sheet comes in as Excel, a Doc as Word, Slides as PDF. Only the file you pick is shared with the portal.</span>
+          </div>}
         </div>
       )}
 

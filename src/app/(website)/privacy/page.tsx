@@ -13,7 +13,7 @@ export default function PrivacyPage() {
         <div className="mb-10">
           <p className="text-xs text-gray-600 uppercase tracking-widest mb-3">Legal</p>
           <h1 className="text-4xl font-black mb-4">Privacy Policy</h1>
-          <p className="text-gray-400">Last updated: October 2026 · Lumio Ltd</p>
+          <p className="text-gray-400">Last updated: December 2026 · Lumio Ltd</p>
         </div>
 
         <div className="prose prose-invert max-w-none space-y-8 text-gray-300 text-sm leading-relaxed">
@@ -94,6 +94,17 @@ export default function PrivacyPage() {
                 security or abuse investigations, to comply with law, or where the data has been aggregated and anonymised.
               </p>
             </div>
+            <p className="mt-3">
+              <strong className="text-white">Google Drive (Lumio Impact).</strong> If you choose to bring a file in from
+              Google Drive, you sign in to Google and pick the file yourself. Lumio asks only for access to the files you
+              pick (Google&apos;s &ldquo;drive.file&rdquo; permission), never the rest of your Drive. The file is fetched in
+              your browser and handled exactly like a file you upload; if it isn&apos;t in Lumio&apos;s import template,
+              its contents may be read by our AI provider (see section 4) to find the records in it. We record who brought
+              the file in, its name and when. We don&apos;t keep your Google sign-in or access token: the token stays in
+              your browser and expires within an hour. You can remove Lumio Impact&apos;s access at any time in your Google
+              Account under Security &rarr; Third-party access (&ldquo;Your connections to third-party apps &amp;
+              services&rdquo;) &rarr; Lumio Impact.
+            </p>
             <p className="mt-3">
               You can disconnect a connected account at any time from your portal settings, which revokes Lumio&apos;s
               stored access. Connection tokens are held securely on our UK infrastructure, restricted to server-side

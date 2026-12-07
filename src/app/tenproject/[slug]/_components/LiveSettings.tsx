@@ -28,6 +28,7 @@ import { logAppChange } from '@/lib/impact/settings-log'
 import { EXPORT_DAYS } from '@/lib/impact/exports'
 import { safeguardingYears } from '@/lib/impact/compliance'
 import type { HelpLinks } from '@/lib/impact/help-links'
+import DriveButton from './DriveButton'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
@@ -117,6 +118,7 @@ function OrganisationSection() {
         <img src={brand.logo} alt={brand.logoAlt} style={{ height: 44, maxWidth: 180, objectFit: 'contain' }} />
         {editable && <label style={{ ...buttonSecondary, cursor: 'pointer' }}><Upload size={13} /> {logoState === 'saving' ? 'Uploading…' : 'Upload logo'}
           <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} onChange={e => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>}
+        {editable && <DriveButton target="logo" disabled={logoState === 'saving'} onFile={upload} />}
         <span style={{ fontSize: 11, color: '#8A847E' }}>PNG, JPEG or WebP, up to 2 MB.</span>
         <Saved state={logoState} error={logoErr} />
       </div>
@@ -629,6 +631,7 @@ const KEY_LABEL: Record<string, string> = {
   volunteer: 'volunteer name', volunteers: 'volunteer name', charityNumber: 'charity number', companyNumber: 'company number', safeguardingYears: 'safeguarding renewal period', privacyUrl: 'privacy policy link', safeguarding: 'safeguarding lead',
   logo: 'logo', logoDark: 'logo', logoPath: 'logo', modules: 'modules', messaging: 'messaging', termDates: 'term dates', ai: 'AI switches',
 }
+const DRIVE_TARGET_LABEL: Record<string, string> = { import: 'Import data', leads: 'leads import', 'booklet-pdf': 'booklet PDF', 'booklet-json': 'booklet JSON', logo: 'logo', photo: 'website photo library', 'newsletter-photo': 'newsletter photos' }
 const keysLine = (keys: string[]) => `Changed ${[...new Set(keys.map(k => KEY_LABEL[k] ?? k))].join(', ')}`
 
 function describe(r: LogRow): string {
@@ -638,6 +641,7 @@ function describe(r: LogRow): string {
     if (d.export) return `Exported everything (${d.rows ?? 0} rows)`
     if (d.erasedFamily && 'loginsDeleted' in d) return `Deleted ${d.loginsDeleted} parent login${d.loginsDeleted === 1 ? '' : 's'} after an erase`
     if (d.erasedFamily) return `Erased a family (${d.children ?? 0} children, ${d.messages ?? 0} messages)`
+    if (d.action === 'google drive import') return `Took “${String(d.file ?? '')}” from Google Drive (${DRIVE_TARGET_LABEL[String(d.target)] ?? 'an upload'})`
   }
   if (r.section === 'people') return String(d.action ?? 'Changed access').replace(/^./, c => c.toUpperCase())
   if (r.section === 'venues' && d.venue) return 'Changed a venue’s usual session'

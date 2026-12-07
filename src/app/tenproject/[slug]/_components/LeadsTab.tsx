@@ -24,6 +24,7 @@ import {
   type ImportColumn, type Lead, type LeadEvent, type Pipeline,
 } from '@/lib/impact/leads'
 import { fundedPlan, fundingOutcome, markSchoolFunded, matchSchool, partnerWithNewSchool, partnerWithSchool, recordFunding, withSchools, type CampaignRef, type FundedPlan, type SchoolRef } from '@/lib/impact/lead-actions'
+import DriveButton from './DriveButton'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const MUTED = '#6B6560', FAINT = '#8A847E', LINE = '#E7E2DC', PAPER = '#F7F5F2', AMBER = '#9A6A0B', GREEN = '#187A3C'
@@ -556,6 +557,7 @@ function ImportLeads({ pipeline, onClose, onDone }: { pipeline: Pipeline; onClos
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
         <select value={pipe} onChange={e => setPipe(e.target.value as Pipeline)} style={small} aria-label="Pipeline">{pipelines.map(p => <option key={p} value={p}>Into {PIPELINES[p].label}</option>)}</select>
         <input type="file" accept=".xlsx,.xls,.csv" onChange={e => void read(e.target.files?.[0])} style={{ fontSize: 12, color: MUTED }} />
+        <DriveButton target="leads" onFile={f => read(f)} style={{ padding: '6px 9px', fontSize: 12 }} />
       </div>
       {headers.length > 0 && (<>
         <div style={{ overflowX: 'auto', marginTop: 12, border: `1px solid ${LINE}`, borderRadius: 9 }}>
