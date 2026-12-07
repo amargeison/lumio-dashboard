@@ -136,4 +136,7 @@ test('the chooser sits above the portal’s modals and side panels', () => {
   const z = [...PICKER_ON_TOP_CSS.matchAll(/z-index:(\d+)/g)].map(m => Number(m[1]))
   assert.ok(z.length === 2 && z.every(n => n > 100000), String(z))
   assert.match(PICKER_ON_TOP_CSS, /^\.picker-dialog-bg\{[^}]+\}\.picker-dialog\{/)
+  // In view on a scrolled page: both are fixed to the window, not placed in the page.
+  assert.match(PICKER_ON_TOP_CSS, /\.picker-dialog-bg\{[^}]*position:fixed!important/)
+  assert.match(PICKER_ON_TOP_CSS, /\.picker-dialog\{[^}]*position:fixed!important/)
 })
