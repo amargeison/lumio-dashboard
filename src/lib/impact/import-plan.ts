@@ -339,8 +339,8 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
   function newSchool(r: Rec) {
     const c = placeChoice('school', r.name, pool.schools, schoolCandidates(r.name, pool.schools, r.postcode), true)
     if (c.create) { put('schools', c.note ? { ...r, _review: [...flagsOf(r), c.note] } : r, null, '', {}, pool.schools, []); return }
-    const match = pool.schools.find(x => x.id === c.id)!
-    put('schools', { ...r, _review: [...flagsOf(r), c.note!] }, match, 'your choice', {}, pool.schools, [])
+    // A close match only links: the existing school's details aren't rewritten from a different name.
+    leave('schools', r, 'review', c.note!, `Linked to ${pool.schools.find(x => x.id === c.id)?.name} (your choice) — its details are left as they are`)
   }
   for (const r of records.schools) {
     const names = byName(pool.schools, r.name)
@@ -375,7 +375,8 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     const dt = cleanDayTime(r.session_day as string | null, r.session_time as string | null)
     const c = placeChoice('venue', r.name, pool.venues, venueCandidates(r.name, pool.venues, { day: dt.day ?? r.session_day, time: dt.time ?? r.session_time, postcode: r.postcode }), true)
     if (c.create) { put('venues', c.note ? { ...r, _review: [...flagsOf(r), c.note] } : r, null, '', {}, pool.venues, []); continue }
-    put('venues', { ...r, _review: [...flagsOf(r), c.note!] }, pool.venues.find(x => x.id === c.id)!, 'your choice', {}, pool.venues, [])
+    // A close match only links: the existing venue's details aren't rewritten from a different name.
+    leave('venues', r, 'review', c.note!, `Linked to ${pool.venues.find(x => x.id === c.id)?.name} (your choice) — its details are left as they are`)
   }
 
   for (const r of records.coaches) {
@@ -531,6 +532,8 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     const dob = date(r.child_date_of_birth)
     if (dob) kids = kids.filter(k => k.date_of_birth === dob)
     const notes: string[] = []
+    // A close name for the child puts the entry in needs review (a close venue has its own decision).
+    let closeChild = false
     if (kids.length > 1) { leave('registers', r, 'skipped', `More than one child called “${r.child_name}” — add the child’s date of birth`); continue }
     if (!kids.length) {
       const family = leftOutKids.get(fold(r.child_name))
@@ -543,6 +546,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
       if (v === 'none') { leave('registers', r, 'review', `“${r.child_name}” left out — your choice`); continue }
       kids = pool.children.filter(k => k.id === v)
       notes.push(`“${r.child_name}” matched to ${kids[0].name} — ${SEE}`)
+      closeChild = true
     }
     const child = kids[0]
     // "03/11" with no year: the year of the child's programme term.
@@ -569,14 +573,14 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
       if (typeof had.present === 'boolean' && had.present !== present && had.id) {
         ops.push({ kind: 'update', table: 'tp_attendance', id: String(had.id), patch: { present }, prev: { present: had.present } })
         had.present = present
-        catRow('registers', { label, action: flagsOf(r).length || notes.some(n => n.endsWith(SEE)) ? 'review' : 'updated', match: 'Already on that session’s register', changes: [`${word(!present)} → ${word(present)}`], notes: [...flagsOf(r), ...notes], writes: true })
+        catRow('registers', { label, action: flagsOf(r).length || closeChild ? 'review' : 'updated', match: 'Already on that session’s register', changes: [`${word(!present)} → ${word(present)}`], notes: [...flagsOf(r), ...notes], writes: true })
       } else leave('registers', r, 'skipped', 'Already on that session’s register, marked the same — left as it is', 'Matches an existing record')
       continue
     }
     const id = ctx.newId()
     pool.attendance.set(k, { id, session_id: s.id, child_id: child.id, present })
     ops.push({ kind: 'insert', table: 'tp_attendance', row: { id, hq_id: ctx.hqId, session_id: s.id, child_id: child.id, present, via: 'import' } })
-    catRow('registers', { label, action: flagsOf(r).length || notes.some(n => n.endsWith(SEE)) ? 'review' : 'new', notes: [...flagsOf(r), ...notes], writes: true })
+    catRow('registers', { label, action: flagsOf(r).length || closeChild ? 'review' : 'new', notes: [...flagsOf(r), ...notes], writes: true })
   }
 
   const responseKeys = new Set(existing.responses.map(x => `${x.child_id ?? ''}|${fold(x.comment)}`))
