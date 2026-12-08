@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react'
 import { Boxes, PackagePlus } from 'lucide-react'
-import { Card, EmptyState, Modal, Pill, SectionTitle, buttonPrimary, buttonSecondary, formField, formLabel } from './ui'
+import { Card, EmptyState, Modal, ModalFooter, Pill, SectionTitle, buttonPrimary, buttonSecondary, formField, formLabel } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { currentHq } from '@/lib/impact/org-scope'
 import { adjustStock, receiveStock } from '@/lib/impact/pack-actions'
@@ -38,10 +38,10 @@ function StockDialog({ line, mode, onClose }: { line: StockLine; mode: 'receive'
         <label><span style={formLabel}>{mode === 'receive' ? 'Note (optional)' : 'Why (required)'}</span><input value={note} onChange={e => setNote(e.target.value)} placeholder={mode === 'receive' ? 'e.g. Delivery from supplier' : 'e.g. Stock count, 2 damaged'} style={formField} /></label>
       </div>
       {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginTop: 10 }}>{err}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+      <ModalFooter>
         <button onClick={onClose} style={buttonSecondary}>Cancel</button>
         <button onClick={save} disabled={busy} style={buttonPrimary}>{busy ? 'Saving…' : 'Save'}</button>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }

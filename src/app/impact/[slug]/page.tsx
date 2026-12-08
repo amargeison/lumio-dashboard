@@ -20,7 +20,7 @@ import React, { use, useEffect, useState } from 'react'
 import { Heart, LayoutDashboard, School, Smartphone, ClipboardList, Users, LogOut, BarChart3, MapPin, ShieldCheck, Send, Share2, Package, Settings, PoundSterling, CalendarDays, BookOpen, Pin, PinOff, TrendingUp, Landmark, Target, HeartHandshake, Globe } from 'lucide-react'
 import { TP_RED, TP_DARK, TP_BLACK, TP_PAPER } from '@/data/tenproject/demo-data'
 import { isDemoSlug } from '@/lib/config/demo-slugs'
-import { ImpactDataProvider, useImpact, type ImpactBrand, type ImpactCopy, type ImpactPortalContext } from '@/app/tenproject/[slug]/_components/ImpactDataContext'
+import { ImpactDataProvider, pickableFamilies, useImpact, type ImpactBrand, type ImpactCopy, type ImpactPortalContext } from '@/app/tenproject/[slug]/_components/ImpactDataContext'
 import { IMPACT_DEMO_CONTEXT } from '@/data/impact/demo-context'
 import { useLiveImpact } from '@/lib/impact/use-live-impact'
 import { moduleOn } from '@/lib/impact/org'
@@ -128,7 +128,7 @@ const SECTION_HEADERS: Record<string, Record<string, { title: string; sub: strin
 // what that family would see — never presented as a live parent login.
 function ParentPreview({ fullScreen = false }: { fullScreen?: boolean }) {
   const ctx = useImpact()
-  const families = (ctx.people?.families ?? []).filter(f => f.children.length)
+  const families = pickableFamilies(ctx.people?.families).filter(f => f.children.length)
   const [familyId, setFamilyId] = useState<string>('')
   if (ctx.mode !== 'live') return <ParentApp fullScreen={fullScreen} />
   const fam = families.find(f => f.id === familyId) ?? families[0]

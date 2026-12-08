@@ -1,5 +1,6 @@
 'use client'
 
+import { venuePlace } from '@/lib/impact/venue-place'
 import React, { useEffect, useState } from 'react'
 import { Lock, QrCode, WifiOff, CheckCircle, Users, ClipboardList, Sparkles, PlayCircle, BookOpen, ShieldAlert, Package, Phone, FileText, BarChart3, MapPin, GraduationCap, CalendarDays, Send, Navigation, Printer, Share2, School } from 'lucide-react'
 import { Card, SectionTitle, Pill, EmptyState, Modal, formField, formLabel } from './ui'
@@ -221,7 +222,7 @@ export function CoachView({ section }: { section?: CoachSection }) {
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
           {[COACH_WEEKEND.lead, COACH_WEEKEND.support].map(s => {
             const vd = VENUE_DETAILS[VENUES.find(v => v.name === s.venue)?.id ?? '']
-            const q = encodeURIComponent(`${vd.address}, ${vd.postcode}`)
+            const q = encodeURIComponent(venuePlace(vd))
             return (
               <Card key={s.venue}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
@@ -230,7 +231,7 @@ export function CoachView({ section }: { section?: CoachSection }) {
                       <MapPin size={14} style={{ verticalAlign: '-2px', marginRight: 5, color: TP_RED }} />{s.venue}
                     </div>
                     <div style={{ fontSize: 12, color: '#6B6560', marginTop: 3 }}>{s.day} {s.time} · {vd.courts}</div>
-                    <div style={{ fontSize: 11.5, color: '#8A847E', marginTop: 3 }}>{vd.address}, {vd.postcode}</div>
+                    <div style={{ fontSize: 11.5, color: '#8A847E', marginTop: 3 }}>{venuePlace(vd)}</div>
                   </div>
                   <Pill tone={s.role === 'Session lead' ? 'red' : 'dark'}>{s.role.toUpperCase()}</Pill>
                 </div>
@@ -513,7 +514,7 @@ export function TenorView({ section }: { section?: TenorSection }) {
   const [today, setToday] = useState<WeekendDay | null>(null)
   const venue = VENUES.find(v => v.id === checkinVenue) ?? VENUES[0]
   const vd = venue ? VENUE_DETAILS[venue.id] : undefined
-  const mapQ = encodeURIComponent(`${vd?.address}, ${vd?.postcode}`)
+  const mapQ = encodeURIComponent(venuePlace(vd))
   // Live portals before a venue and volunteer team exist
   const noVenue = !venue
   const readOnly = ctx.mode === 'live'
@@ -627,7 +628,7 @@ export function TenorView({ section }: { section?: TenorSection }) {
             <div style={{ color: '#fff', fontSize: 16, fontWeight: 900 }}>{venue.name} — Family Session</div>
             <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 4 }}>{venue.day} {venue.time} · {fill(copy.tenor.sessionDuty, brand)}</div>
             <div style={{ color: '#C9C4BE', fontSize: 12, marginTop: 6 }}>
-              <MapPin size={12} style={{ verticalAlign: '-1px', marginRight: 5, color: TP_RED }} />{vd.address}, {vd.postcode}
+              <MapPin size={12} style={{ verticalAlign: '-1px', marginRight: 5, color: TP_RED }} />{venuePlace(vd)}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 9 }}>
               <a href={`https://maps.google.com/?q=${mapQ}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: '#22222A', color: '#fff', borderRadius: 8, padding: '7px 12px', fontSize: 11, fontWeight: 800, textDecoration: 'none' }}>

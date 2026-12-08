@@ -2,6 +2,7 @@
 // privacy policy link, and its venues (name, day, time, where). Nothing about any
 // family, child or member is ever read here. The demo is fully hand-written.
 
+import { venuePlace } from './venue-place'
 import { createClient } from '@supabase/supabase-js'
 import { brandFor, moduleOn, privacyUrlOf, type ImpactOrgSettings } from './org'
 export { privacyUrlOf }
@@ -37,14 +38,14 @@ export async function loadJoinPage(slug: string): Promise<JoinPage | null> {
   const settings = (org.settings ?? {}) as ImpactOrgSettings
   const brand = brandFor(slug, settings)
   const privacyUrl = privacyUrlOf(settings)
-  const { data: venues } = await db.from('tp_venues').select('id, name, address, postcode, session_day, session_time, capacity').eq('hq_id', org.hq_id).order('name')
+  const { data: venues } = await db.from('tp_venues').select('id, name, address, town, postcode, session_day, session_time, capacity').eq('hq_id', org.hq_id).order('name')
   // Only whether a venue is full is shown, never how many families are there.
   const { data: placed } = await db.from('tp_families').select('community_venue_id').eq('hq_id', org.hq_id).not('community_venue_id', 'is', null).is('waitlisted_at', null)
   const count = (id: string) => (placed ?? []).filter(p => p.community_venue_id === id).length
   return {
     slug, demo: false, org: brand.org, logo: brand.logo, privacyUrl,
     closed: !moduleOn(settings, 'community') ? 'Sign-up isn’t open at the moment.' : !privacyUrl ? 'Sign-up opens soon — we’re just finishing our privacy policy.' : null,
-    venues: (venues ?? []).map(v => ({ id: v.id, name: v.name, when: when(v.session_day, v.session_time), where: [v.address, v.postcode].filter(Boolean).join(', ') || null,
+    venues: (venues ?? []).map(v => ({ id: v.id, name: v.name, when: when(v.session_day, v.session_time), where: venuePlace(v) || null,
       full: !!v.capacity && count(v.id) >= v.capacity })),
     consentText: joinConsentText(brand.org), consentVersion: JOIN_CONSENT_VERSION,
     healthConsentText: joinHealthConsentText(brand.org), noteMax: COACH_NOTE_MAX,

@@ -9,7 +9,7 @@ import { AlertCircle, CheckCircle, Clock, Mail, MessageSquare, Send, Smartphone,
 import { EmptyState, Pill } from './ui'
 import { draftWithImpactAI } from '@/lib/impact/ai'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
-import { useImpact, type ImpactFamily } from './ImpactDataContext'
+import { pickableFamilies, useImpact, type ImpactFamily } from './ImpactDataContext'
 import { InviteButton, useMembers } from './MembersCard'
 import { impactFetch } from '@/lib/impact/org-scope'
 
@@ -33,7 +33,7 @@ const blocked = (f: ImpactFamily) => f.unsubscribed ? 'Unsubscribed' : f.consent
 export function LiveSendWizard({ onClose, defaultMessage, defaultFamilyIds }: { onClose: () => void; defaultMessage?: string; defaultFamilyIds?: string[] }) {
   const { people, brand } = useImpact()
   const { lines, reload: reloadMembers } = useMembers()
-  const families = useMemo(() => people?.families ?? [], [people])
+  const families = useMemo(() => pickableFamilies(people?.families), [people])
   const eligible = useMemo(() => families.filter(f => !blocked(f)), [families])
 
   const [step, setStep] = useState(1)

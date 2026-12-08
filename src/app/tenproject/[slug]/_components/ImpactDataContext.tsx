@@ -119,6 +119,8 @@ export interface ImpactFamily {
   /** Weekend Community (migration 237). */
   community?: ImpactFamilyCommunity
 }
+export { pickableFamilies } from '@/lib/impact/community'
+
 export interface ImpactFamilyCommunity {
   source: 'school' | 'community' | 'both' | null; venueId: string | null; signedUpAt: string | null; lapsedAt: string | null
   waitlistedAt: string | null; checkinCode: string | null; createdAt: string | null; hasSchoolChild: boolean
@@ -133,7 +135,7 @@ export interface ImpactFamilyCommunity {
   /** School children signed up for weekends who haven't been to one yet (readiness.weekendChase). */
   notYetAttended?: string[]
 }
-export interface CommunityVenue { id: string; name: string; day: string | null; time: string | null; address: string | null; postcode: string | null; capacity: number | null; status?: 'running' | 'coming_soon' | 'paused' | null }
+export interface CommunityVenue { id: string; name: string; day: string | null; time: string | null; address: string | null; town?: string | null; postcode: string | null; capacity: number | null; status?: 'running' | 'coming_soon' | 'paused' | null }
 export interface ImpactCpd { id: string; school_id: string; staff_name: string; course: string; cpd_date: string | null; provider: string | null; notes: string | null }
 export interface ImpactPeople {
   families: ImpactFamily[]; unlinkedChildren: ImpactChild[]

@@ -271,7 +271,7 @@ function mapPeople(rows: LiveRows, data: { -readonly [K in keyof ImpactDataset]:
   data.VENUE_DETAILS = Object.fromEntries(venues.map(v => {
     const mine = weekend.filter(s => s.venue_id === v.id)
     const detail: TpVenueDetail = {
-      address: v.address ?? '', postcode: v.postcode ?? '', courts: v.courts ?? '—', surface: v.surface ?? '—',
+      address: v.address ?? '', town: v.town ?? null, postcode: v.postcode ?? '', courts: v.courts ?? '—', surface: v.surface ?? '—',
       access: v.access_notes ?? '—', storage: v.storage_notes ?? '—',
       sessions: v.session_day ? [{ day: v.session_day, time: v.session_time ?? '', type: `Free Community Family Session${v.inclusive ? ' (inclusive)' : ''}` }] : [],
       leadCoach: [...new Set([...(rows.staffVenues ?? []).filter(x => x.venue_id === v.id).map(x => staff.find(s => s.id === x.staff_id)?.name),
@@ -488,6 +488,6 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
       },
     })),
     unlinkedChildren: kids.filter(k => !k.family_id).map(child),
-    community: { visits: weekendVisits(rows), venues: (rows.venues ?? []).map(v => ({ id: v.id, name: v.name, day: v.session_day, time: v.session_time, address: v.address, postcode: v.postcode, capacity: v.capacity ?? null, status: v.status ?? 'running' })) },
+    community: { visits: weekendVisits(rows), venues: (rows.venues ?? []).map(v => ({ id: v.id, name: v.name, day: v.session_day, time: v.session_time, address: v.address, town: v.town ?? null, postcode: v.postcode, capacity: v.capacity ?? null, status: v.status ?? 'running' })) },
   }
 }

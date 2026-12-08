@@ -56,9 +56,9 @@ export function useCommsUnread(enabled: boolean): number {
   return n
 }
 
-export function LiveComms() {
+export function LiveComms({ initialSub }: { initialSub?: Sub } = {}) {
   const ctx = useImpact()
-  const [sub, setSub] = useState<Sub>('inbox')
+  const [sub, setSub] = useState<Sub>(initialSub ?? 'inbox')
   const [wizard, setWizard] = useState(false)
   const [messages, setMessages] = useState<MessageRow[]>([])
   const [threads, setThreads] = useState<ThreadRow[]>([])

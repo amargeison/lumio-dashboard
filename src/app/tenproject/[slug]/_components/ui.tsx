@@ -36,20 +36,36 @@ export const formLabel: React.CSSProperties = { display: 'block', fontSize: 10, 
 export const buttonPrimary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: TP_RED, color: '#fff', borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }
 export const buttonSecondary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, border: '1px solid #E7E2DC', background: '#fff', color: TP_DARK, borderRadius: 9, padding: '9px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'none' }
 
+/**
+ * A dialog that always fits the window (laptop ~768px high, or a phone): the title stays at the top,
+ * the body scrolls, and a ModalFooter inside it (Cancel / Save) stays pinned to the bottom, so a
+ * long form's Save is never off-screen.
+ */
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
   }, [onClose])
   return (
-    <div onClick={e => { if (e.target === e.currentTarget) onClose() }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1100, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '5vh 16px', overflowY: 'auto' }}>
-      <div role="dialog" aria-label={title} style={{ width: '100%', maxWidth: wide ? 720 : 560, background: '#fff', border: '1px solid #E7E2DC', borderRadius: 14, padding: 18 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+    <div onClick={e => { if (e.target === e.currentTarget) onClose() }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 'max(12px, 3vh) 12px' }}>
+      <div role="dialog" aria-label={title} style={{ width: '100%', maxWidth: wide ? 720 : 560, maxHeight: '100%', display: 'flex', flexDirection: 'column', background: '#fff', border: '1px solid #E7E2DC', borderRadius: 14, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 18px 12px', flexShrink: 0 }}>
           <div style={{ fontSize: 16, fontWeight: 900, color: TP_DARK, flex: 1, minWidth: 0 }}>{title}</div>
           <button onClick={onClose} aria-label="Close" style={{ background: 'transparent', border: '1px solid #E7E2DC', borderRadius: 8, color: '#6B6560', width: 32, height: 32, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><X size={15} /></button>
         </div>
-        {children}
+        <div data-modal-body style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '0 18px' }}>
+          <div style={{ paddingBottom: 18 }}>{children}</div>
+        </div>
       </div>
+    </div>
+  )
+}
+
+/** A dialog's Cancel / Save bar: pinned to the bottom of the dialog while the body above it scrolls. Put it last, inside the form. */
+export function ModalFooter({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
+  return (
+    <div data-modal-footer style={{ position: 'sticky', bottom: 0, zIndex: 1, display: 'flex', gap: 8, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap', background: '#fff', borderTop: '1px solid #EEE9E3', margin: '14px -18px 0', padding: '12px 18px', ...style }}>
+      {children}
     </div>
   )
 }

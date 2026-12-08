@@ -8,7 +8,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { AlertTriangle, Plus, Save } from 'lucide-react'
-import { Modal, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
+import { Modal, ModalFooter, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import { currentHq } from '@/lib/impact/org-scope'
 import { checkForm, fieldsFor, formValues, saveRecord, setCoachProgrammes, setCoachVenues, setVenueCoaches, TABLE, type EditCategory, type FieldSpec, type FormValues } from '@/lib/impact/record-edit'
@@ -188,10 +188,10 @@ export function RecordFormModal({ cat, id, onClose, onSaved, extra, preset }: {
               {[...new Set([...(errors.length ? errors : []), ...(check?.errors ?? [])])].map(e => <div key={e}>{e}</div>)}
             </div>
           )}
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
+          <ModalFooter>
             <button type="button" onClick={onClose} style={buttonSecondary}>Cancel</button>
             <button type="submit" disabled={busy || !!check?.errors.length} style={{ ...buttonPrimary, opacity: busy || check?.errors.length ? 0.6 : 1 }}><Save size={14} /> {busy ? 'Saving…' : id ? 'Save changes' : TITLE[cat][0]}</button>
-          </div>
+          </ModalFooter>
         </form>
       )}
     </Modal>

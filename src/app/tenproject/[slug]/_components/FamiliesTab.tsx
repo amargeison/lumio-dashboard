@@ -13,7 +13,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import { Users, Search, HeartPulse, Camera, CameraOff, MailX, Phone, Mail } from 'lucide-react'
 import { Card, SectionTitle, Pill, EmptyState } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
-import { useImpact, type ImpactFamily } from './ImpactDataContext'
+import { pickableFamilies, useImpact, type ImpactFamily } from './ImpactDataContext'
 import { ukDay } from '@/lib/impact/parent-view'
 import { ChildPackSummary } from './PackIssue'
 import { BulkInvite, InviteButton, useMembers } from './MembersCard'
@@ -34,7 +34,7 @@ export default function FamiliesTab() {
   const small: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 5, background: '#fff', color: TP_DARK, border: '1px solid #E7E2DC', borderRadius: 8, padding: '5px 9px', fontSize: 11.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }
 
   // Demo: households from the demo's weekend register (no live tables there).
-  const families: ImpactFamily[] = useMemo(() => people?.families ?? data.WEEKEND_FAMILIES.map(f => ({
+  const families: ImpactFamily[] = useMemo(() => (people ? pickableFamilies(people.families) : null) ?? data.WEEKEND_FAMILIES.map(f => ({
     id: f.id, guardian: `${f.family} family`, email: null, phone: null, consentData: true, consentPhoto: true, unsubscribed: false,
     children: f.children.split('+').map((n, i) => ({ id: `${f.id}-${i}`, name: `${n.trim()} ${f.family}`, age: null, yearGroup: null, school: null, medical: null, photoConsent: true, feeStatus: 'unknown', stickers: 0 })),
   })), [people, data.WEEKEND_FAMILIES])

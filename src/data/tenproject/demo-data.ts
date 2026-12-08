@@ -973,6 +973,8 @@ export const SCHOOL_DETAILS: Record<string, TpSchoolDetail> = {
 // ─── HQ venue deep-dive detail ──────────────────────────────────────────────
 export interface TpVenueDetail {
   address: string
+  /** Live: the venue's town (243). */
+  town?: string | null
   postcode: string
   courts: string
   surface: string

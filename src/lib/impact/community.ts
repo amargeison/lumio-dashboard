@@ -213,3 +213,7 @@ export function communityTiles(families: CommunityFamily[], visits: Visit[], ter
     saidAndCame: families.filter(f => saidWeekends(f) && !!by.get(f.id)?.length).length,
   }
 }
+
+/** Families a person can pick, search or message (the parent preview, send a message, Families, Community):
+ *  never one erased on request (GDPR). */
+export const pickableFamilies = <F extends { community?: { erased?: boolean } }>(fs: readonly F[] | null | undefined): F[] => (fs ?? []).filter(f => !f.community?.erased)

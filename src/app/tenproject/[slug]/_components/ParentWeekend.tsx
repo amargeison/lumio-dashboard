@@ -15,7 +15,8 @@ import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import QrCode from './QrCode'
 import { moduleOn } from '@/lib/impact/org'
 import { useImpact } from './ImpactDataContext'
-import { cleanVenueRow, formatDayTime, hereOpen, nextSessionDates, onDay, sessionWindow, ukMinutes } from '@/lib/impact/session-time'
+import { cleanVenueRow, formatDayTime, hereOpen, nextSessionDates, onDay, sessionWhen, sessionWindow, ukMinutes } from '@/lib/impact/session-time'
+import { venuePlace } from '@/lib/impact/venue-place'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
@@ -27,6 +28,10 @@ export interface FamilyWeekend {
   w: Weekend
   /** The venue's status (running / coming_soon / paused) and session length. */
   status: string; minutes: number | null
+  /** The venue's town (from impact_weekend_venues; impact_parent_weekend doesn't return it). */
+  town: string | null
+  /** "Sat 12 Dec, 10:00–11:00": a session date with the venue's time. */
+  whenOf: (iso: string) => string
   /** Upcoming session dates (today included while it hasn't ended), "no session" dates skipped. None unless running. */
   upcoming: string[]
   /** Today is a session day and "We're here" is open (30 minutes before until the end). */
@@ -38,20 +43,20 @@ export interface FamilyWeekend {
 
 /** The family's weekend venue, its next dates and "We're here" (245: parents read their own venue and its dates). */
 export function useFamilyWeekend(enabled = true, nonce = 0): FamilyWeekend | null {
-  const [st, setSt] = useState<Omit<FamilyWeekend, 'reload'> | null>(null)
+  const [st, setSt] = useState<Omit<FamilyWeekend, 'reload' | 'whenOf'> | null>(null)
   const load = useCallback(async () => {
     const db = sb()
     const { data } = await db.rpc('impact_parent_weekend')
     const w = ((data as Weekend[] | null) ?? []).find(x => x.venue || x.waitlisted) ?? null
     if (!w) { setSt(null); return }
-    if (!w.venue || w.waitlisted) { setSt({ w, status: 'running', minutes: null, upcoming: [], hereOpen: false, tapped: null }); return }
+    if (!w.venue || w.waitlisted) { setSt({ w, status: 'running', minutes: null, town: null, upcoming: [], hereOpen: false, tapped: null }); return }
     const today = todayIso()
     // The venue's status, length and "no session" dates (246: no HQ notes), and today's tap.
     const [{ data: vs }, { data: t }] = await Promise.all([
       db.rpc('impact_weekend_venues'),
       db.from('tp_weekend_arrivals').select('at, child_ids').eq('venue_id', w.venue.id).eq('session_date', today).maybeSingle(),
     ])
-    const v = ((vs ?? []) as { id: string; as: string; status: string; session_minutes: number | null; no_session: string[] }[]).find(x => x.id === w.venue!.id && x.as === 'parent')
+    const v = ((vs ?? []) as { id: string; as: string; status: string; session_minutes: number | null; town?: string | null; no_session: string[] }[]).find(x => x.id === w.venue!.id && x.as === 'parent')
     const status = v?.status ?? 'running', minutes = v?.session_minutes ?? null
     const venue = cleanVenueRow(w.venue)
     const skip = new Set(v?.no_session ?? [])
@@ -60,11 +65,11 @@ export function useFamilyWeekend(enabled = true, nonce = 0): FamilyWeekend | nul
     const win = sessionWindow(venue.session_time, minutes)
     const endedToday = todayOn && !!win && ukMinutes() > win.end
     const upcoming = running ? nextSessionDates(venue.session_day, today, 6, skip).filter(d => !(d === today && endedToday)) : []
-    setSt({ w, status, minutes, upcoming, hereOpen: todayOn && hereOpen(venue.session_time, minutes), tapped: t ? { at: t.at as string, child_ids: (t.child_ids as string[]) ?? [] } : null })
+    setSt({ w, status, minutes, town: v?.town ?? null, upcoming, hereOpen: todayOn && hereOpen(venue.session_time, minutes), tapped: t ? { at: t.at as string, child_ids: (t.child_ids as string[]) ?? [] } : null })
   }, [])
   // nonce: bump it to load again (e.g. after the family picks a venue, when there was nothing to reload).
   useEffect(() => { if (enabled) load() }, [load, enabled, nonce])
-  return st && { ...st, reload: load }
+  return st && { ...st, reload: load, whenOf: (iso: string) => sessionWhen(iso, st.w.venue ? cleanVenueRow(st.w.venue).session_time : null, st.minutes) }
 }
 
 export default function ParentWeekend() {
@@ -99,13 +104,13 @@ export default function ParentWeekend() {
     setBusy(false)
   }
   const btn = (on: boolean, primary: boolean): React.CSSProperties => ({ flex: 1, background: on ? (primary ? '#187A3C' : TP_DARK) : '#fff', color: on ? '#fff' : TP_DARK, border: '1px solid #E7E2DC', borderRadius: 10, padding: '11px 10px', fontSize: 13, fontWeight: 800, cursor: busy ? 'default' : 'pointer' })
-  const where = [v.address, v.postcode].filter(Boolean).join(', ')
+  const where = venuePlace({ ...v, town: fw.town })
   return (
     <div style={{ background: '#fff', borderRadius: 12, padding: 14 }}>
       <div style={{ fontSize: 11, fontWeight: 800, color: TP_RED, letterSpacing: 0.6 }}>YOUR WEEKEND SESSION</div>
       <div style={{ fontSize: 16, fontWeight: 900, color: TP_DARK, marginTop: 4 }}>{v.name}</div>
-      <div style={{ fontSize: 12.5, color: '#6B6560', marginTop: 2 }}>{fw.status === 'running' ? `${formatDayTime(v.session_day, v.session_time)}${next ? ` · next: ${longDate(next)}` : ''}` : fw.status === 'paused' ? 'Paused for now: we’ll let you know when sessions start again.' : 'Coming soon: we’ll let you know the first date.'}</div>
-      {fw.hereOpen && parent && <WereHere venueId={v.id} kids={parent.home.children.map(c => ({ id: c.id, name: c.name }))} tapped={fw.tapped} onDone={load} />}
+      <div style={{ fontSize: 12.5, color: '#6B6560', marginTop: 2 }}>{fw.status === 'running' ? `${formatDayTime(v.session_day, v.session_time)}${next ? ` · next: ${fw.whenOf(next)}` : ''}` : fw.status === 'paused' ? 'Paused for now: we’ll let you know when sessions start again.' : 'Coming soon: we’ll let you know the first date.'}</div>
+      {fw.hereOpen && parent && <WereHere venueId={v.id} when={fw.whenOf(todayIso())} kids={parent.home.children.map(c => ({ id: c.id, name: c.name }))} tapped={fw.tapped} onDone={load} />}
       {where && <div style={{ fontSize: 11.5, color: '#5B554F', marginTop: 6 }}><MapPin size={12} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 4, color: TP_RED }} />{where}</div>}
       {next && !fw.hereOpen && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
@@ -124,14 +129,14 @@ export default function ParentWeekend() {
 }
 
 /** "We're here": the parent ticks which children are at today's session. It marks nobody present: the coach confirms. */
-function WereHere({ venueId, kids, tapped, onDone }: { venueId: string; kids: { id: string; name: string }[]; tapped: { at: string; child_ids: string[] } | null; onDone: () => Promise<void> }) {
+function WereHere({ venueId, when, kids, tapped, onDone }: { venueId: string; when: string; kids: { id: string; name: string }[]; tapped: { at: string; child_ids: string[] } | null; onDone: () => Promise<void> }) {
   const [pick, setPick] = useState<Set<string>>(new Set(kids.length === 1 ? [kids[0].id] : []))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   if (tapped) {
     const names = kids.filter(k => tapped.child_ids.includes(k.id)).map(k => k.name.split(' ')[0]).join(', ')
     const at = new Date(tapped.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })
-    return <div role="status" style={{ marginTop: 10, background: '#E9F6EE', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#14532D' }}>You told the coach you’re here at {at}{names ? ` (${names})` : ''}. They’ll tick you in.</div>
+    return <div role="status" style={{ marginTop: 10, background: '#E9F6EE', borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#14532D' }}><b>{when}</b><br />You told the coach you’re here at {at}{names ? ` (${names})` : ''}. They’ll tick you in.</div>
   }
   async function send() {
     setBusy(true); setErr(null)
@@ -143,6 +148,7 @@ function WereHere({ venueId, kids, tapped, onDone }: { venueId: string; kids: { 
   return (
     <div style={{ marginTop: 10, background: '#FFF7E6', border: '1px solid #F2D9A6', borderRadius: 10, padding: 12 }}>
       <div style={{ fontSize: 13, fontWeight: 900, color: TP_DARK }}>At the session now?</div>
+      <div style={{ fontSize: 11.5, color: '#7A5200', marginTop: 2 }}>{when}</div>
       <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
         {kids.map(k => (
           <label key={k.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: TP_DARK, cursor: 'pointer' }}>
@@ -195,7 +201,7 @@ function PickVenue({ choice, org, onPicked }: { choice: VenueChoice; org: string
           const v = cleanVenueRow(raw)
           const on = pick === v.id
           const when = v.status === 'coming_soon' ? 'Coming soon' : formatDayTime(v.session_day, v.session_time)
-          const where = [v.town, v.postcode].filter(Boolean).join(', ') || v.address
+          const where = venuePlace({ town: v.town, postcode: v.postcode }) || v.address
           return (
             <button key={v.id} role="radio" aria-checked={on} onClick={() => setPick(v.id)}
               style={{ textAlign: 'left', background: on ? '#E9F6EE' : '#fff', border: `1.5px solid ${on ? '#187A3C' : '#E7E2DC'}`, borderRadius: 10, padding: '10px 12px', cursor: 'pointer', color: TP_DARK }}>

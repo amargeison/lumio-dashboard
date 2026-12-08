@@ -16,6 +16,7 @@
 // Every send to families first checks the Resend account's allowance (email-quota.ts):
 // one that would go over it is refused before anything is sent.
 
+import { venuePlace } from './venue-place'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { audienceMembers, parseAudience, type Audience, type AudienceData, type AudienceFamily } from './audiences'
 import { planRecipients, runBatches, countStatuses, type OutEmail } from './campaign-send'
@@ -122,7 +123,7 @@ export async function loadFirstVisits(db: SupabaseClient, hqId: string, children
 
 export async function loadAudienceData(db: SupabaseClient, hqId: string): Promise<AudienceData> {
   const [families, children, members, schools, venues, last, orgRow] = await Promise.all([
-    all<AudienceFamily>((a, b) => db.from('tp_families').select(FAMILY_COLS).eq('hq_id', hqId).order('id').range(a, b), 'tp_families'),
+    all<AudienceFamily>((a, b) => db.from('tp_families').select(FAMILY_COLS).eq('hq_id', hqId).is('erased_at', null).order('id').range(a, b), 'tp_families'),
     all<{ id: string; family_id: string | null; school_id: string | null }>((a, b) => db.from('tp_children').select('id, family_id, school_id').eq('hq_id', hqId).order('id').range(a, b), 'tp_children'),
     all<{ family_id: string | null }>((a, b) => db.from('impact_members').select('family_id').eq('hq_id', hqId).eq('role', 'parent').not('accepted_at', 'is', null).is('revoked_at', null).order('id').range(a, b), 'impact_members'),
     db.from('tp_schools').select('id, name').eq('hq_id', hqId).order('name'),
@@ -153,7 +154,7 @@ export const ukToday = (at = new Date()) => new Intl.DateTimeFormat('en-CA', { t
 export async function newsletterFacts(db: SupabaseClient, hqId: string, org: string, today = ukToday()): Promise<NewsletterFacts> {
   const [sessions, venues, schools, programmes, booklet, items, network] = await Promise.all([
     db.from('tp_sessions').select('session_date, kind, venue_id, programme_id').eq('hq_id', hqId).gte('session_date', addDays(today, -14)).lte('session_date', addDays(today, 21)).order('session_date').limit(200),
-    db.from('tp_venues').select('id, name, address, postcode, session_day, session_time').eq('hq_id', hqId).order('name'),
+    db.from('tp_venues').select('id, name, address, town, postcode, session_day, session_time').eq('hq_id', hqId).order('name'),
     db.from('tp_schools').select('id, name').eq('hq_id', hqId),
     db.from('tp_programmes').select('id, school_id, venue_id, current_week, status').eq('hq_id', hqId),
     db.from('tp_booklet').select('weeks').eq('hq_id', hqId).maybeSingle(),
@@ -176,7 +177,7 @@ export async function newsletterFacts(db: SupabaseClient, hqId: string, org: str
     org, today,
     ran: rows.filter(s => s.session_date < today).map(line).slice(-12),
     coming: rows.filter(s => s.session_date >= today).map(line).slice(0, 12),
-    venues: (venues.data ?? []).map(v => ({ name: v.name as string, when: formatDayTime(v.session_day as string | null, v.session_time as string | null) || null, where: [v.address, v.postcode].filter(Boolean).join(', ') || null })),
+    venues: (venues.data ?? []).map(v => ({ name: v.name as string, when: formatDayTime(v.session_day as string | null, v.session_time as string | null) || null, where: venuePlace(v as { address: string | null; town: string | null; postcode: string | null }) || null })),
     booklet: b ? { week, title: String(b.title ?? '').slice(0, 120), focus: String(b.focus ?? '').slice(0, 200), homeTask: String(b.home_task ?? '').slice(0, 300) } : null,
     pack: (items.data ?? []).map(i => String(i.name)).slice(0, 12),
     keyDates: timeline.filter(t => typeof t.when === 'string' && typeof t.label === 'string').map(t => ({ when: String(t.when).slice(0, 40), label: String(t.label).slice(0, 160) })).slice(0, 8),
