@@ -31,15 +31,15 @@ export const IMPACT_IMPORT_FIELDS: Record<ImpactImportCategory, string[]> = {
   venues: ['name', 'address', 'postcode', 'courts', 'surface', 'access_notes', 'storage_notes', 'session_day', 'session_time', 'inclusive', 'notes'],
   coaches: ['name', 'role', 'qualification', 'email', 'phone', 'availability', 'specialisms', 'dbs_status', 'dbs_number', 'dbs_expiry', 'safeguarding_date', 'first_aid_expiry', 'notes'],
   volunteers: ['name', 'email', 'phone', 'venue_name', 'inducted', 'induction_date', 'dbs_status', 'first_aid_expiry', 'since', 'notes'],
-  families: ['guardian_name', 'guardian2_name', 'email', 'phone', 'emergency_contact', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'unsubscribed', 'weekend_venue', 'notes'],
+  families: ['guardian_name', 'guardian2_name', 'email', 'phone', 'emergency_contact', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'unsubscribed', 'weekend_venue', 'signed_up', 'notes'],
   children: ['name', 'date_of_birth', 'year_group', 'school_name', 'programme_term', 'class_name', 'guardian_name', 'guardian_email', 'guardian_phone', 'photo_consent', 'medical_notes', 'send', 'gender', 'fsm', 'pupil_premium', 'fee_status', 'fee_amount', 'pack_size', 'pack_issued', 'paid_item_date', 'paid_item_amount', 'notes'],
   registers: ['child_name', 'child_date_of_birth', 'session_date', 'present', 'kind', 'school_name', 'venue_name', 'week_number', 'notes', 'day_month'],
   events: ['name', 'event_type', 'event_date', 'target', 'status', 'notes'],
   donations: ['donor_name', 'amount', 'donated_on', 'purpose', 'gift_aid', 'method', 'notes'],
   responses: ['respondent_name', 'child_name', 'respondent', 'areas_helped', 'would_recommend', 'satisfaction', 'comment', 'consent_publish', 'notes'],
   cpd: ['school_name', 'staff_name', 'course', 'date', 'provider', 'notes'],
-  contacts: ['name', 'email', 'phone', 'tags', 'notes'],
-  community: ['guardian_name', 'email', 'phone', 'child_name', 'date_of_birth', 'venue_name', 'first_visit', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'notes'],
+  contacts: ['name', 'email', 'phone', 'tags', 'signed_up', 'notes'],
+  community: ['guardian_name', 'email', 'phone', 'child_name', 'date_of_birth', 'venue_name', 'first_visit', 'signed_up', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'notes'],
 }
 
 export const IMPACT_IMPORT_CATEGORIES = Object.keys(IMPACT_IMPORT_FIELDS) as ImpactImportCategory[]
@@ -204,7 +204,7 @@ export const IMPACT_IMPORT_SCHEMA: ImportSchema<ImpactImportCategory> = {
   numFields: new Set(['programmes.cost', 'children.fee_amount', 'children.paid_item_amount', 'events.target', 'donations.amount']),
   dateFields: new Set(['cpd.date', 'programmes.start_date', 'programmes.end_date', 'coaches.dbs_expiry', 'coaches.safeguarding_date', 'coaches.first_aid_expiry',
     'volunteers.first_aid_expiry', 'children.pack_issued', 'children.paid_item_date', 'volunteers.induction_date', 'volunteers.since', 'children.date_of_birth', 'registers.session_date', 'events.event_date', 'donations.donated_on',
-    'registers.child_date_of_birth', 'community.date_of_birth', 'community.first_visit']),
+    'registers.child_date_of_birth', 'community.date_of_birth', 'community.first_visit', 'families.signed_up', 'contacts.signed_up', 'community.signed_up']),
   enums: IMPACT_ENUMS,
   synonyms: {
     'schools.status': { interested: 'enquiry', lead: 'enquiry', prospect: 'enquiry', unfunded: 'fundraising', booked: 'confirmed', active: 'running', live: 'running', completed: 'complete', finished: 'complete', renewing: 'renewal' },
@@ -219,7 +219,7 @@ export const IMPACT_IMPORT_SCHEMA: ImportSchema<ImpactImportCategory> = {
     'responses.respondent': { mum: 'parent', dad: 'parent', carer: 'parent', guardian: 'parent', family: 'parent', teacher: 'school', head: 'school', volunteer: 'tenor', helper: 'tenor' },
   },
   fieldLabels: {
-    status: 'Status', weekend_venue: 'Weekend venue', current_week: 'Week', first_visit: 'First visit', child_date_of_birth: 'Child date of birth', postcode: 'Postcode', cost: 'Cost', start_date: 'Start', end_date: 'End', date_of_birth: 'Date of birth',
+    status: 'Status', weekend_venue: 'Weekend venue', current_week: 'Week', first_visit: 'First visit', signed_up: 'Signed up', child_date_of_birth: 'Child date of birth', postcode: 'Postcode', cost: 'Cost', start_date: 'Start', end_date: 'End', date_of_birth: 'Date of birth',
     year_group: 'Year group', photo_consent: 'Photo consent', consent_photo: 'Photo consent', consent_data: 'Data consent',
     fee_status: 'Paid?', fee_amount: 'Fee', amount: 'Amount', donated_on: 'Date', event_date: 'Date', session_date: 'Date',
     email: 'Email', contact_email: 'Email', guardian_email: 'Email', phone: 'Phone', contact_phone: 'Phone', guardian_phone: 'Phone',
@@ -390,5 +390,6 @@ Common headings: gender is also "Sex" or "M/F"; fsm is "Free school meals"; pupi
 - events: fundraising events (fairs, cake sales, sponsored ball hits, quiz nights).
 - donations: money given — donor, amount, date, what for.
 - responses: feedback or survey answers from parents, schools or volunteers.
+- signed_up (families, contacts, community): the date the person signed up or subscribed (Mailchimp's OPTIN_TIME, CONFIRM_TIME or "Date added", a form's timestamp). Leave it out when the file has none — never use today's date.
 - contacts: a general contacts list mixing parents, volunteers and coaches (name, email, phone, tags/roles) — use this when one tab holds different kinds of people.
 - skip: anything else — timetables, budgets, summaries, instructions, totals.`

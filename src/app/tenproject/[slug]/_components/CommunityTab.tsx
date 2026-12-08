@@ -18,7 +18,7 @@ import { useImpact, type CommunityVenue } from './ImpactDataContext'
 import { SendMessageWizard } from './CommsTab'
 import QrCode from './QrCode'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
-import { communityTiles, inCommunity, lapsePreview, saidWeekends, sourceOf, statusOf, visitsBy, type CommunityFamily, type CommunityStatus, type CommunitySource, type Visit } from '@/lib/impact/community'
+import { communityTiles, inCommunity, lapsePreview, saidWeekends, signedUpForWeekends, signedUpNotAttended, sourceOf, statusOf, visitsBy, type CommunityFamily, type CommunityStatus, type CommunitySource, type Visit } from '@/lib/impact/community'
 import { joinUrl, markLapsed, moveVenue, nextDateFor, offerPlace, setCapacity } from '@/lib/impact/community-actions'
 import { termOf } from '@/lib/impact/term'
 import { privacyUrlOf, moduleOn } from '@/lib/impact/org'
@@ -67,6 +67,7 @@ export default function CommunityTab() {
           source: f.community?.source ?? null, community_venue_id: f.community?.venueId ?? null, signed_up_at: f.community?.signedUpAt ?? null,
           lapsed_at: f.community?.lapsedAt ?? null, waitlisted_at: f.community?.waitlistedAt ?? null, created_at: f.community?.createdAt ?? null,
           hasSchoolChild: !!f.community?.hasSchoolChild, weekend_too: !!f.community?.weekendToo,
+          joined_via_form: !!f.community?.joinedViaForm, import_batch_id: f.community?.importBatchId ?? null,
         })),
       }
     : demoModel(today), [live, ctx.people, today])
@@ -84,6 +85,7 @@ export default function CommunityTab() {
   const [venue, setVenue] = useState('')
   const [status, setStatus] = useState<'' | CommunityStatus>('')
   const [source, setSource] = useState<'' | CommunitySource>('')
+  const [weekends, setWeekends] = useState<'' | 'chase' | 'no_venue'>('')
   const [open, setOpen] = useState<Row | null>(null)
   const [wizard, setWizard] = useState<string[] | null>(null)
   const [lapse, setLapse] = useState(false)
@@ -97,6 +99,8 @@ export default function CommunityTab() {
     if (venue && f.community_venue_id !== venue && !model.visits.some(v => v.familyId === f.id && v.venueId === venue)) return false
     if (status && statusOf(f, d, today) !== status) return false
     if (source && sourceOf(f, d) !== source) return false
+    if (weekends === 'chase' && !signedUpNotAttended(f, d)) return false
+    if (weekends === 'no_venue' && !(signedUpForWeekends(f) && !f.community_venue_id)) return false
     const s = q.trim().toLowerCase()
     return !s || f.guardian.toLowerCase().includes(s) || (f.email ?? '').toLowerCase().includes(s) || f.children.some(c => c.name.toLowerCase().includes(s))
   })
@@ -200,6 +204,7 @@ export default function CommunityTab() {
           <select aria-label="Venue" style={{ ...formField, width: 'auto' }} value={venue} onChange={e => setVenue(e.target.value)}><option value="">All venues</option>{model.venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
           <select aria-label="Status" style={{ ...formField, width: 'auto' }} value={status} onChange={e => setStatus(e.target.value as CommunityStatus | '')}><option value="">Any status</option><option value="new">New</option><option value="active">Active</option><option value="lapsed">Lapsed</option></select>
           <select aria-label="Source" style={{ ...formField, width: 'auto' }} value={source} onChange={e => setSource(e.target.value as CommunitySource | '')}><option value="">Any source</option><option value="community">Direct</option><option value="both">School → weekend</option><option value="school">School only</option></select>
+          <select aria-label="Weekends" title="Signed up for weekends (a venue, the sign-up page, or “Coming at weekends too”) with no weekend session yet" style={{ ...formField, width: 'auto' }} value={weekends} onChange={e => setWeekends(e.target.value as '' | 'chase' | 'no_venue')}><option value="">Any weekend status</option><option value="chase">Signed up, not yet attended ({n(placed.filter(f => signedUpNotAttended(f, by.get(f.id))).length)})</option><option value="no_venue">Signed up, no venue yet</option></select>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
           <button style={buttonPrimary} disabled={!shown.length} onClick={() => setWizard(shown.map(f => f.id))}><Send size={13} /> Message this list ({n(shown.length)})</button>

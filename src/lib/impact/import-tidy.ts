@@ -64,7 +64,7 @@ export function routeContacts(contacts: Rec[]): Pick<Found, 'families' | 'volunt
       if (vol) { carry(vol); volunteers.push(vol) }
     }
     if (isParent) {
-      const fam = cleanRecord(IMPACT_IMPORT_SCHEMA, 'families', { guardian_name: c.name, email: c.email, phone: c.phone, notes, unsubscribed: unsub ? 'yes' : undefined })
+      const fam = cleanRecord(IMPACT_IMPORT_SCHEMA, 'families', { guardian_name: c.name, email: c.email, phone: c.phone, notes, unsubscribed: unsub ? 'yes' : undefined, signed_up: c.signed_up })
       if (fam) {
         carry(fam)
         if (unsub) issue(fam, 'Marked unsubscribed in the source — no newsletters or promotions (session emails still go)')
@@ -96,7 +96,7 @@ export function communityRecords(rows: Rec[]): Pick<Found, 'families' | 'childre
       const fam = cleanRecord(IMPACT_IMPORT_SCHEMA, 'families', {
         guardian_name: r.guardian_name ?? `Parent/carer of ${child.name}`, email: r.email, phone: r.phone,
         consent_data: yesNo(r.consent_data), consent_photo: yesNo(r.consent_photo), weekend_venue: venue,
-        opt_in_email: yesNo(r.opt_in_email), opt_in_sms: yesNo(r.opt_in_sms),
+        opt_in_email: yesNo(r.opt_in_email), opt_in_sms: yesNo(r.opt_in_sms), signed_up: r.signed_up,
       })
       if (fam) families.push(fam)
     }

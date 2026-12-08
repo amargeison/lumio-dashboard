@@ -25,7 +25,7 @@ type TemplateCategory = Exclude<ImpactImportCategory, 'contacts'>
 export const TEMPLATE_SHEETS: TemplateCategory[] = IMPACT_SAVE_ORDER.flatMap(c => (c === 'children' ? ['children', 'community'] as const : [c]))
 
 const YESNO = new Set(['inclusive', 'inducted', 'consent_data', 'consent_photo', 'unsubscribed', 'photo_consent', 'send', 'fsm', 'pupil_premium', 'present', 'gift_aid', 'would_recommend', 'consent_publish'])
-const isDate = (f: string) => /date|_on$|expiry|since|pack_issued|first_visit/.test(f)
+const isDate = (f: string) => /date|_on$|expiry|since|pack_issued|first_visit|signed_up/.test(f)
 
 // What a column is, where the heading alone doesn't say. Allowed values and date/Yes-No
 // formats are added from the schema.
@@ -46,6 +46,7 @@ const SAY: Record<string, string> = {
   child_date_of_birth: 'Only needed when two children share a name',
   tags: 'parent / volunteer / coach', kind: 'school or weekend',
   weekend_venue: 'The weekend venue they come to, exactly as on the Venues tab',
+  signed_up: 'When they signed up or subscribed (e.g. Mailchimp’s opt-in date), if you have it. Imported families are never sent the new-family welcome',
 }
 
 export function columnNote(c: TemplateCategory, f: string): string {

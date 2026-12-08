@@ -865,6 +865,8 @@ export interface TpSchoolDetail {
   sessionTips?: string[]        // live only: one tooltip per bar, e.g. "12 Oct · 100%"
   activationPct: number | null
   conversionPct: number | null
+  /** Live: school → weekend, signed up and attended, out of the school's children (readiness.weekendMeasures). */
+  weekend?: { children: number; signedUp: number; noVenue: number; attended: number; gap: number; signedUpPct: number | null; attendedPct: number | null }
   weekendVenue?: string
   kit: string
   fundraising?: { raised: number; target: number; supporters: number }

@@ -200,7 +200,8 @@ test('Community: a family at its weekend venue, a child with no school, and the 
   assert.equal(ben.photo_consent, false)
   const fam = ins('tp_families').find(f => f.id === ben.family_id)
   const venue = ins('tp_venues')[0]
-  assert.deepEqual([fam.guardian_name, fam.consent_data, fam.consent_photo, fam.community_venue_id, fam.source, fam.signed_up_at], ['Chris Doyle', true, false, venue.id, 'community', '2026-11-26T10:00:00.000Z'])
+  assert.deepEqual([fam.guardian_name, fam.consent_data, fam.consent_photo, fam.community_venue_id, fam.source, fam.signed_up_at], ['Chris Doyle', true, false, venue.id, 'community', undefined])
+  // Its sign-up date is the file's, or none: never the import's own time (an import isn't a new sign-up).
   // The same audit row /join makes, marked as an import (stamped with the import when written, so undo covers it).
   assert.deepEqual(ins('tp_community_signups').map(x => [x.family_id, x.venue_id, x.channel]).sort(), [[ben.family_id, venue.id, 'import'], [zara.family_id, venue.id, 'import']].sort())
   const session = ins('tp_sessions')[0]
@@ -213,9 +214,9 @@ test('Community: a family at its weekend venue, a child with no school, and the 
 test('Community: the template has the tab, and its rows are read with no AI', async () => {
   const tabs = templateSheets()
   const community = tabs.find(t => t.name === 'Community')
-  assert.deepEqual(community.rows[0], ['Guardian name', 'Email', 'Phone', 'Child name', 'Date of birth', 'Venue name', 'First visit', 'Consent data', 'Consent photo', 'News by email', 'News by text', 'Notes'])
+  assert.deepEqual(community.rows[0], ['Guardian name', 'Email', 'Phone', 'Child name', 'Date of birth', 'Venue name', 'First visit', 'Signed up', 'Consent data', 'Consent photo', 'News by email', 'News by text', 'Notes'])
   assert.ok(tabs.find(t => t.name === 'Families').rows[0].includes('Weekend venue'))
-  community.rows.push(['Chris Doyle', 'chris.doyle@example.com', '07700 900350', 'Ben Doyle', '02/05/2017', 'Kingsmead Rec Ground', '03/10/2026', 'Yes', 'No', 'Yes', '', ''])
+  community.rows.push(['Chris Doyle', 'chris.doyle@example.com', '07700 900350', 'Ben Doyle', '02/05/2017', 'Kingsmead Rec Ground', '03/10/2026', '', 'Yes', 'No', 'Yes', '', ''])
   const read = B.readRecords(await B.readWorkbook(await B.workbookFile(tabs)))
   assert.equal(read.forAi.length, 0)
   assert.deepEqual([read.found.children.length, read.found.families.length, read.found.registers.length], [1, 1, 1])

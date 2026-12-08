@@ -55,8 +55,8 @@ export interface SchoolEvidence {
   priorityRecorded?: number             // children with any flag recorded
   priorityChildren?: number             // of those, children with any flag true
   familyContactPct: number | null       // children whose family has contact consent
-  /** Families of this school's children who have been to a weekend community session (237). Optional: 0 when absent. */
-  weekendFamilies?: number
+  /** Of this school's children: signed up for weekends, and marked present at a weekend session (weekendMeasures). Live only. */
+  weekend?: WeekendMeasure
   weekendSessions: number
   venueLinked: boolean
   events: number
@@ -81,7 +81,7 @@ export interface SchoolReadiness {
 const met = (note: string, action = 'Keep this up to date.'): ReadinessItem => ({ status: 'met', note, action })
 const weak = (note: string, action: string): ReadinessItem => ({ status: 'progress', note, action })
 const none = (add: string, action: string): ReadinessItem => ({ status: 'gap', note: `No evidence recorded yet — add ${add}`, action })
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`
 const childCount = (n: number) => n === 1 ? '1 child' : `${n} children`
 
 function assess(e: SchoolEvidence): Record<string, ReadinessItem> {
@@ -112,8 +112,10 @@ function assess(e: SchoolEvidence): Record<string, ReadinessItem> {
     : offers.length >= 2 ? met(offers.join(', '))
     : weak(offers[0], 'Add a second route beyond the core sessions, such as a weekend session or event.')
 
-  // Weekend community visits are evidence of family engagement beyond the school day.
-  const atWeekends = e.weekendFamilies ? `, ${e.weekendFamilies} ${e.weekendFamilies === 1 ? 'family' : 'families'} at weekend community sessions` : ''
+  // Weekend sign-ups and visits are evidence of family engagement beyond the school day.
+  const w = e.weekend
+  const atWeekends = w && (w.signedUp || w.attended)
+    ? `; of ${plural(w.children, 'child', 'children')}, ${w.signedUp} signed up for weekends and ${w.attended} attended a weekend session` : ''
   const wholeschool = e.familyContactPct === null ? none('families', 'Link each child to their family, with contact consent.')
     : e.familyContactPct >= FAMILY_TARGET ? met(`${e.familyContactPct}% of children’s families have contact consent${atWeekends}`)
     : weak(`${e.familyContactPct}% of children’s families have contact consent${atWeekends}`, `Collect consent to reach ${FAMILY_TARGET}%.`)
@@ -184,7 +186,9 @@ export interface ReadinessRows {
   events: { campaign_id: string }[]
   donations: { campaign_id: string; amount_pence: number }[]
   children?: { id: string; family_id: string | null; school_id: string | null; year_group: string | null; send?: boolean | null; fsm?: boolean | null; pupil_premium?: boolean | null }[]
-  families?: { id: string; consent_data: boolean | null }[]
+  families?: { id: string; consent_data: boolean | null; community_venue_id?: string | null; weekend_too?: boolean | null }[]
+  /** Weekend sign-ups (237): channel form / qr is the /join page. */
+  signups?: { family_id: string; channel: string }[]
   sessions?: { id: string; kind: string; programme_id: string | null; session_date: string }[]
   attendance?: { session_id: string; child_id: string; present: boolean }[]
   responses?: { school_id: string | null; would_recommend: boolean | null; satisfaction: number | null }[]
@@ -211,6 +215,52 @@ export function registerOwner(rows: Pick<ReadinessRows, 'programmes' | 'children
     const s = sessionById.get(a.session_id)
     const owner = s?.programme_id ? programmeSchool.get(s.programme_id) : undefined
     return owner ?? childSchool.get(a.child_id)
+  }
+}
+
+// ── School → weekend: two measures, one denominator ──────────────────────────
+//   signed up  (the headline) a child whose family has signed up for weekends: a weekend venue chosen,
+//              a sign-up through the /join page, or "Coming at weekends too" ticked. Counts from the
+//              day they sign up; no attendance needed. noVenue: of those, the family has no venue yet.
+//   attended   a child marked present on at least one weekend register themselves.
+//   gap        signed up, not yet attended: the families HQ can chase.
+// Both are out of the school's children (the CHILDREN figure on the school page).
+export interface WeekendMeasure { children: number; signedUp: number; noVenue: number; attended: number; gap: number; signedUpPct: number | null; attendedPct: number | null }
+export const WEEKEND_DEFINITIONS = {
+  signedUp: 'Children whose family has signed up for weekend sessions: a weekend venue chosen, signed up on the sign-up page, or “Coming at weekends too” ticked. No visit needed.',
+  attended: 'Children marked present on at least one weekend session register.',
+  gap: 'Signed up for weekends but not yet marked present at one: worth a follow-up.',
+} as const
+export const WEEKEND_LABELS = { signedUp: 'Weekend conversion (signed up)', attended: 'Attended a weekend session', gap: 'Signed up, not yet attended' } as const
+
+/** Families signed up for weekends (venue, /join, or "weekends too"), and of those, the ones with no venue yet. */
+export function weekendFamilies(rows: Pick<ReadinessRows, 'families' | 'signups'>): { signedUp: Set<string>; noVenue: Set<string> } {
+  const joined = new Set((rows.signups ?? []).filter(x => x.channel === 'form' || x.channel === 'qr').map(x => x.family_id))
+  const signedUp = new Set<string>(), noVenue = new Set<string>()
+  for (const f of rows.families ?? []) {
+    if (!f.community_venue_id && !f.weekend_too && !joined.has(f.id)) continue
+    signedUp.add(f.id)
+    if (!f.community_venue_id) noVenue.add(f.id)
+  }
+  return { signedUp, noVenue }
+}
+
+/** Children marked present on a weekend register. */
+export function weekendAttenders(rows: Pick<ReadinessRows, 'sessions' | 'attendance'>): Set<string> {
+  const weekend = new Set((rows.sessions ?? []).filter(s => s.kind === 'weekend').map(s => s.id))
+  return new Set((rows.attendance ?? []).filter(a => a.present && weekend.has(a.session_id)).map(a => a.child_id))
+}
+
+export function weekendMeasures(rows: Pick<ReadinessRows, 'children' | 'families' | 'signups' | 'sessions' | 'attendance'>, schoolId: string): WeekendMeasure {
+  const kids = (rows.children ?? []).filter(c => c.school_id === schoolId)
+  const fam = weekendFamilies(rows), came = weekendAttenders(rows)
+  const signed = kids.filter(c => !!c.family_id && fam.signedUp.has(c.family_id))
+  const attended = kids.filter(c => came.has(c.id))
+  return {
+    children: kids.length, signedUp: signed.length,
+    noVenue: signed.filter(c => fam.noVenue.has(c.family_id!)).length,
+    attended: attended.length, gap: signed.filter(c => !came.has(c.id)).length,
+    signedUpPct: pct(signed.length, kids.length), attendedPct: pct(attended.length, kids.length),
   }
 }
 
@@ -288,12 +338,7 @@ export function evidenceFromRows(rows: ReadinessRows): SchoolEvidence[] {
       priorityRecorded: kids.filter(c => [c.send, c.fsm, c.pupil_premium].some(f => typeof f === 'boolean')).length,
       priorityChildren: kids.filter(c => c.send === true || c.fsm === true || c.pupil_premium === true).length,
       familyContactPct: linked.length ? pct(linked.filter(c => families.get(c.family_id as string)?.consent_data === true).length, kids.length) : null,
-      weekendFamilies: (() => {
-        const weekend = new Set((rows.sessions ?? []).filter(s => s.kind === 'weekend').map(s => s.id))
-        const familyOf = new Map((rows.children ?? []).map(c => [c.id, c.family_id]))
-        const mine = new Set(linked.map(c => c.family_id))
-        return new Set((rows.attendance ?? []).filter(a => a.present && weekend.has(a.session_id)).map(a => familyOf.get(a.child_id)).filter(f => f && mine.has(f))).size
-      })(),
+      weekend: weekendMeasures(rows, school.id),
       weekendSessions: sessionsOf(owned).filter(s => s.kind === 'weekend').length,
       venueLinked: (rows.programmeLinks ?? []).some(l => !!l.venue_id && progs.some(p => p.id === l.id)),
       events: rows.events.filter(ev => campaigns.some(c => c.id === ev.campaign_id)).length,

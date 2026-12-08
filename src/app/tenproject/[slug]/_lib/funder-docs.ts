@@ -11,6 +11,7 @@ import { moduleOn } from '@/lib/impact/org'
 import { packFunderLine, packStats } from '@/lib/impact/packs'
 import { termOf } from '@/lib/impact/term'
 import { documentFlagLines, emptyInsights, MIN_RECORDED_IN_DOCUMENTS, WHAT_TO_RECORD, type LiveInsights } from '@/lib/impact/insights'
+import { WEEKEND_DEFINITIONS, WEEKEND_LABELS } from '@/lib/impact/readiness'
 
 export type FunderDocKind = 'term-report' | 'funder-pack' | 'bid-narrative' | 'governor-pack' | 'newsletter-snippet'
 
@@ -305,9 +306,11 @@ function liveReport(ctx: ImpactPortalContext, label: string, heading: string, ti
     </table>
     ${flags.flatMap(documentFlagLines).map(line => `<p>${esc(line)}</p>`).join('')}`,
     !i.conversion.need && i.conversion.rows.length > 0 && `<h2>SCHOOL → WEEKEND CONVERSION</h2>
-    <table><tr><th>School</th><th>Children reached</th><th>Families at a weekend session</th><th>%</th></tr>
-    ${i.conversion.rows.map(r => `<tr><td>${esc(r.school)}</td><td>${r.reached}</td><td>${r.converted}</td><td>${r.pct}%</td></tr>`).join('')}
-    </table>`,
+    <table><tr><th>School</th><th>Children</th><th>${esc(WEEKEND_LABELS.signedUp)}</th><th>${esc(WEEKEND_LABELS.attended)}</th><th>${esc(WEEKEND_LABELS.gap)}</th></tr>
+    ${[...i.conversion.rows.map(r => [esc(r.school), r] as const), ...(i.conversion.rows.length > 1 ? [['<b>All schools</b>', i.conversion.total] as const] : [])]
+      .map(([name, r]) => `<tr><td>${name}</td><td>${r.children}</td><td>${r.signedUp} (${r.signedUpPct ?? 0}%)${r.noVenue ? ` · ${r.noVenue} no venue yet` : ''}</td><td>${r.attended} (${r.attendedPct ?? 0}%)</td><td>${r.gap}</td></tr>`).join('')}
+    </table>
+    <p style="font-size:11px;color:#6B6560">${esc(WEEKEND_LABELS.signedUp)}: ${esc(WEEKEND_DEFINITIONS.signedUp)} ${esc(WEEKEND_LABELS.attended)}: ${esc(WEEKEND_DEFINITIONS.attended)}</p>`,
     !i.compliance.need && `<h2>SAFEGUARDING &amp; COMPLIANCE</h2><p>${esc(complianceLine(i.compliance, ctx))}</p>`,
     packLine(ctx) && `<h2>WELCOME PACKS</h2><p>${esc(packLine(ctx) as string)}</p>`,
   ].filter(Boolean).join('\n')
@@ -337,7 +340,7 @@ function liveBidNarrative(ctx: ImpactPortalContext) {
       // Bid copy gets pasted elsewhere, so a small group is left out rather than explained.
       ...flags.filter(f => f.recorded >= MIN_RECORDED_IN_DOCUMENTS).flatMap(documentFlagLines),
     ].filter(Boolean).join(' '),
-    !i.conversion.need && i.conversion.rows.length > 0 && `School to weekend conversion: ${listed(i.conversion.rows.map(r => `${r.pct}% at ${r.school} (${r.converted} of ${plural(r.reached, 'child', 'children')} reached)`))}.`,
+    !i.conversion.need && i.conversion.rows.length > 0 && `School to weekend conversion: ${listed(i.conversion.rows.map(r => `${r.signedUpPct ?? 0}% of ${plural(r.children, 'child', 'children')} at ${r.school} signed up for weekend sessions and ${r.attendedPct ?? 0}% have attended one`))}.`,
     !i.compliance.need && complianceLine(i.compliance, ctx),
   ].filter((p): p is string => !!p) : []
   const body = `

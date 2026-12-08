@@ -14,7 +14,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { selectAutomations, AUTOMATION_PURPOSE, type AutomationKind, type AutomationRow, type AutomationWorld, type Selection } from './automations'
-import { FAMILY_COLS, SENDING_OFF_MESSAGE, automationHold, mailerFor, sendingAllowed, ukToday, type OrgRow } from './comms-server'
+import { FAMILY_COLS, loadFirstVisits, SENDING_OFF_MESSAGE, automationHold, mailerFor, sendingAllowed, ukToday, type OrgRow } from './comms-server'
 import { addDays, ukClock } from './comms-settings'
 import { brandFor } from './org'
 import { emailBrandFor } from './email-brand-server'
@@ -56,7 +56,7 @@ export async function loadWorld(db: SupabaseClient, hqId: string, orgName: strin
   }
   return {
     today, weekday: clock.weekday, org: orgName,
-    families, children, programmes, schools, sessions, attendance, venues: venues.map(cleanVenueRow),
+    families, children, firstVisit: await loadFirstVisits(db, hqId, children), programmes, schools, sessions, attendance, venues: venues.map(cleanVenueRow),
     packIssues: packIssues.map(p => ({ id: p.id, child_id: p.child_id, issued_at: p.issued_at, item: items.find(i => i.id === p.item_id)?.name ?? null })),
     noSession: new Set(exceptions.map(e => `${e.venue_id}|${e.on_date}`)),
     whyCome: (Array.isArray(settings?.newsletter?.whyCome) ? settings!.newsletter!.whyCome as unknown[] : []).map(x => String(x)),

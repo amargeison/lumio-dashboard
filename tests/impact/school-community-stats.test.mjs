@@ -73,6 +73,6 @@ test('school stats: programme attendance is 6/8 = 75% from school sessions, not 
 test('school stats: the per-session bars are school sessions only', () => {
   assert.deepEqual(attendanceBySession(rows, 'fern'), [{ date: '2026-11-03', pct: 75 }, { date: '2026-11-10', pct: 75 }])
 })
-test('school stats: weekend conversion is 1 of 4 (25%) — a weekend venue on Noah’s family isn’t a visit', () => {
-  assert.deepEqual(weekendConversion(rows).rows, [{ school: 'Fernhollow Primary', reached: 4, converted: 1, pct: 25 }])
+test('school stats: signed up 2 of 4 (50%: Isla and Noah’s families have a weekend venue), attended 1 of 4 (25%: Isla)', () => {
+  assert.deepEqual(weekendConversion(rows).rows, [{ school: 'Fernhollow Primary', children: 4, signedUp: 2, noVenue: 0, attended: 1, gap: 1, signedUpPct: 50, attendedPct: 25 }])
 })
