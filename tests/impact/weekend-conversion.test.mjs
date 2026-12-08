@@ -126,3 +126,29 @@ test('import: the file’s sign-up date is kept; with none, no sign-up date — 
   const rows = p.ops.filter(o => o.kind === 'insert' && o.table === 'tp_families').map(o => [o.row.guardian_name, o.row.signed_up_at])
   assert.deepEqual(rows, [['Mia Chimp', '2025-03-02'], ['Noel Date', undefined]])
 })
+
+// ── 8 Dec, later: erased families, and the chase list child by child ─────────
+test('an erased family is never signed up, no venue yet or in the gap; its anonymous children stay in the totals and attended', () => {
+  const base = fern({ children: [...fern().children.map(c => ({ ...c, name: c.id[0].toUpperCase() + c.id.slice(1) }))] })
+  const families = base.families.map(f => f.id === 'pen' ? { ...f, erased_at: '2026-11-30T21:45:29Z' } : f)
+  const m = R.weekendMeasures({ ...base, families }, 'fern')
+  assert.deepEqual([m.children, m.signedUp, m.noVenue, m.gap, m.attended], [4, 0, 0, 0, 1])
+  const weekendToo = R.weekendMeasures({ ...base, families: [...families.filter(f => f.id !== 'rah'), { id: 'rah', consent_data: true, weekend_too: true, erased_at: '2026-12-01' }] }, 'fern')
+  assert.deepEqual([weekendToo.signedUp, weekendToo.noVenue], [0, 0])
+  assert.equal(R.weekendChase({ ...base, families }).size, 0)
+  assert.equal(C.signedUpNotAttended({ id: 'x', source: 'community', community_venue_id: 'v', signed_up_at: null, lapsed_at: null, waitlisted_at: null, hasSchoolChild: false, erased: true }, []), false)
+})
+
+test('chase list, child by child: the Penhaligons show for Noah although Isla came; matches the gap', () => {
+  const rows = fern({ children: fern().children.map(c => ({ ...c, name: c.id[0].toUpperCase() + c.id.slice(1) })) })
+  const chase = R.weekendChase(rows)
+  assert.deepEqual([...chase].map(([f, kids]) => [f, kids.map(k => k.name)]), [['pen', ['Noah']]])
+  assert.equal([...chase.values()].flat().length, R.weekendMeasures(rows, 'fern').gap)
+  // A child with no school isn't in the gap figures, so isn't chased either.
+  const withSibling = R.weekendChase({ ...rows, children: [...rows.children, { ...kid('baby', 'pen', null), name: 'Baby' }] })
+  assert.deepEqual(withSibling.get('pen').map(k => k.name), ['Noah'])
+  // Community: the family's row (a weekend visit, so per family it wasn't "not yet") names Noah.
+  const pen = { id: 'pen', source: 'both', community_venue_id: 'v', signed_up_at: null, lapsed_at: null, waitlisted_at: null, hasSchoolChild: true, not_yet_attended: ['Noah'] }
+  assert.deepEqual(C.notYetAttended(pen, ['2026-11-28']), ['Noah'])
+  assert.equal(C.notYetAttended({ ...pen, not_yet_attended: [] }, []), null, 'every school child has been')
+})

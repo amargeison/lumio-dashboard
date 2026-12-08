@@ -185,8 +185,8 @@ export interface ReadinessRows {
   campaigns: { id: string; school_id: string | null; target_pence: number; status: string }[]
   events: { campaign_id: string }[]
   donations: { campaign_id: string; amount_pence: number }[]
-  children?: { id: string; family_id: string | null; school_id: string | null; year_group: string | null; send?: boolean | null; fsm?: boolean | null; pupil_premium?: boolean | null }[]
-  families?: { id: string; consent_data: boolean | null; community_venue_id?: string | null; weekend_too?: boolean | null }[]
+  children?: { id: string; family_id: string | null; school_id: string | null; year_group: string | null; send?: boolean | null; fsm?: boolean | null; pupil_premium?: boolean | null; name?: string }[]
+  families?: { id: string; consent_data: boolean | null; community_venue_id?: string | null; weekend_too?: boolean | null; erased_at?: string | null }[]
   /** Weekend sign-ups (237): channel form / qr is the /join page. */
   signups?: { family_id: string; channel: string }[]
   sessions?: { id: string; kind: string; programme_id: string | null; session_date: string }[]
@@ -233,11 +233,13 @@ export const WEEKEND_DEFINITIONS = {
 } as const
 export const WEEKEND_LABELS = { signedUp: 'Weekend conversion (signed up)', attended: 'Attended a weekend session', gap: 'Signed up, not yet attended' } as const
 
-/** Families signed up for weekends (venue, /join, or "weekends too"), and of those, the ones with no venue yet. */
+/** Families signed up for weekends (venue, /join, or "weekends too"), and of those, the ones with no venue yet.
+ *  An erased family (GDPR) is never counted: its anonymous children stay in the totals and in "attended". */
 export function weekendFamilies(rows: Pick<ReadinessRows, 'families' | 'signups'>): { signedUp: Set<string>; noVenue: Set<string> } {
   const joined = new Set((rows.signups ?? []).filter(x => x.channel === 'form' || x.channel === 'qr').map(x => x.family_id))
   const signedUp = new Set<string>(), noVenue = new Set<string>()
   for (const f of rows.families ?? []) {
+    if (f.erased_at) continue
     if (!f.community_venue_id && !f.weekend_too && !joined.has(f.id)) continue
     signedUp.add(f.id)
     if (!f.community_venue_id) noVenue.add(f.id)
@@ -249,6 +251,18 @@ export function weekendFamilies(rows: Pick<ReadinessRows, 'families' | 'signups'
 export function weekendAttenders(rows: Pick<ReadinessRows, 'sessions' | 'attendance'>): Set<string> {
   const weekend = new Set((rows.sessions ?? []).filter(s => s.kind === 'weekend').map(s => s.id))
   return new Set((rows.attendance ?? []).filter(a => a.present && weekend.has(a.session_id)).map(a => a.child_id))
+}
+
+/** The gap, family by family, for Community's "Signed up, not yet attended": each signed-up family's school
+ *  children who haven't been marked present at a weekend session (the children the gap figures count). */
+export function weekendChase(rows: Pick<ReadinessRows, 'children' | 'families' | 'signups' | 'sessions' | 'attendance'>): Map<string, { id: string; name: string }[]> {
+  const fam = weekendFamilies(rows), came = weekendAttenders(rows)
+  const out = new Map<string, { id: string; name: string }[]>()
+  for (const c of rows.children ?? []) {
+    if (!c.school_id || !c.family_id || !fam.signedUp.has(c.family_id) || came.has(c.id)) continue
+    out.set(c.family_id, [...(out.get(c.family_id) ?? []), { id: c.id, name: c.name ?? '' }])
+  }
+  return out
 }
 
 export function weekendMeasures(rows: Pick<ReadinessRows, 'children' | 'families' | 'signups' | 'sessions' | 'attendance'>, schoolId: string): WeekendMeasure {

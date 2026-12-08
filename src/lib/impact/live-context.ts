@@ -19,7 +19,7 @@ import { headlineTiles, joinPageFamilies, weekendConversion } from './insights'
 import { activationPct, familiesMessagedNoLogin } from './members'
 import { cohortLabel, nextSevenDays, pickRegisterSession, sessionDay } from './register-session'
 import type { FamilySession } from './family-week'
-import { attendanceBySession, evidenceFromRows, scoreSchools } from './readiness'
+import { attendanceBySession, evidenceFromRows, scoreSchools, weekendChase } from './readiness'
 import { inTerm, termOf } from './term'
 import { outstandingRegisters } from './registers'
 import type { ImpactCopy, ImpactDataset, ImpactPortalContext, ImpactPeople, ImpactChild, LiveCohort } from '@/app/tenproject/[slug]/_components/ImpactDataContext'
@@ -89,7 +89,9 @@ export interface LiveRows {
     // 237 — Community
     source?: 'school' | 'community' | 'both' | null; community_venue_id?: string | null; signed_up_at?: string | null; lapsed_at?: string | null; waitlisted_at?: string | null; checkin_code?: string | null; created_at?: string | null
     /** Set when an import made the record. */
-    import_batch_id?: string | null }[]
+    import_batch_id?: string | null
+    /** Erased on request (GDPR, 240). */
+    erased_at?: string | null }[]
   children?: { id: string; family_id: string | null; name: string; date_of_birth: string | null; year_group: string | null; school_id: string | null; programme_id: string | null; medical_notes: string | null; photo_consent: boolean | null; fee_status: string; gender?: string | null; fsm?: boolean | null; pupil_premium?: boolean | null; stickers: number; send?: boolean | null }[]
   sessions?: { id: string; kind: string; programme_id: string | null; venue_id: string | null; session_date: string; week_number?: number | null; lead_staff_id: string | null }[]
   attendance?: { session_id: string; child_id: string; present: boolean; via: string }[]
@@ -470,6 +472,7 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
   })
   const logins = new Set((rows.members ?? []).filter(m => m.role === 'parent' && m.accepted_at && !m.revoked_at && m.family_id).map(m => m.family_id!))
   const joinForm = joinPageFamilies(rows)
+  const chase = weekendChase(rows)
   return {
     families: (rows.families ?? []).map(f => ({
       id: f.id, guardian: f.guardian_name, email: f.email, phone: f.phone, consentData: f.consent_data, consentPhoto: f.consent_photo,
@@ -479,7 +482,8 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
       community: {
         source: f.source ?? null, venueId: f.community_venue_id ?? null, signedUpAt: f.signed_up_at ?? null, lapsedAt: f.lapsed_at ?? null,
         waitlistedAt: f.waitlisted_at ?? null, checkinCode: f.checkin_code ?? null, createdAt: f.created_at ?? null, weekendToo: !!f.weekend_too,
-        importBatchId: f.import_batch_id ?? null, joinedViaForm: joinForm.has(f.id),
+        importBatchId: f.import_batch_id ?? null, joinedViaForm: joinForm.has(f.id), erased: !!f.erased_at,
+        notYetAttended: (chase.get(f.id) ?? []).map(c => c.name),
         hasSchoolChild: kids.some(k => k.family_id === f.id && !!k.school_id),
       },
     })),

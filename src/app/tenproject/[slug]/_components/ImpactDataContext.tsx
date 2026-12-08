@@ -128,6 +128,10 @@ export interface ImpactFamilyCommunity {
   importBatchId?: string | null
   /** Signed up through the /join page (a form or QR sign-up). */
   joinedViaForm?: boolean
+  /** Erased on request (GDPR): never counted as signed up, never chased. */
+  erased?: boolean
+  /** School children signed up for weekends who haven't been to one yet (readiness.weekendChase). */
+  notYetAttended?: string[]
 }
 export interface CommunityVenue { id: string; name: string; day: string | null; time: string | null; address: string | null; postcode: string | null; capacity: number | null; status?: 'running' | 'coming_soon' | 'paused' | null }
 export interface ImpactCpd { id: string; school_id: string; staff_name: string; course: string; cpd_date: string | null; provider: string | null; notes: string | null }
