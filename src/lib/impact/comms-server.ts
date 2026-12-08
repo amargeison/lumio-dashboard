@@ -89,7 +89,7 @@ export async function sendPreflight(service: SupabaseClient, org: OrgRow, audien
   return problem ? { error: problem } : { count }
 }
 
-export const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, marketing_unsubscribed_at, data_consent_self_at, email_bounced_at, source, community_venue_id, created_at, signed_up_at, lapsed_at, waitlisted_at'
+export const FAMILY_COLS = 'id, guardian_name, email, phone, consent_data, opt_in_email, opt_in_sms, opt_in_app, unsubscribed_at, marketing_unsubscribed_at, data_consent_self_at, email_bounced_at, source, community_venue_id, created_at, signed_up_at, lapsed_at, waitlisted_at, import_batch_id'
 
 async function all<T>(q: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, label: string): Promise<T[]> {
   const out: T[] = []
@@ -102,10 +102,28 @@ async function all<T>(q: (from: number, to: number) => PromiseLike<{ data: unkno
   }
 }
 
+/** Each family's first weekend visit (a child marked present at a weekend session), YYYY-MM-DD:
+ *  when an imported family joined (community.joinedDate). */
+export async function loadFirstVisits(db: SupabaseClient, hqId: string, children: { id: string; family_id: string | null }[]): Promise<Map<string, string>> {
+  const sessions = await all<{ id: string; session_date: string }>((a, b) => db.from('tp_sessions').select('id, session_date').eq('hq_id', hqId).eq('kind', 'weekend').order('id').range(a, b), 'tp_sessions')
+  const dateOf = new Map(sessions.map(s => [s.id, s.session_date]))
+  const familyOf = new Map(children.map(c => [c.id, c.family_id]))
+  const out = new Map<string, string>()
+  const ids = sessions.map(s => s.id)
+  for (let i = 0; i < ids.length; i += 200) {
+    const marks = await all<{ session_id: string; child_id: string }>((a, b) => db.from('tp_attendance').select('session_id, child_id').eq('hq_id', hqId).eq('present', true).in('session_id', ids.slice(i, i + 200)).order('id').range(a, b), 'tp_attendance')
+    for (const m of marks) {
+      const fam = familyOf.get(m.child_id), d = dateOf.get(m.session_id)
+      if (fam && d && (!out.has(fam) || d < out.get(fam)!)) out.set(fam, d)
+    }
+  }
+  return out
+}
+
 export async function loadAudienceData(db: SupabaseClient, hqId: string): Promise<AudienceData> {
   const [families, children, members, schools, venues, last, orgRow] = await Promise.all([
     all<AudienceFamily>((a, b) => db.from('tp_families').select(FAMILY_COLS).eq('hq_id', hqId).order('id').range(a, b), 'tp_families'),
-    all<{ family_id: string | null; school_id: string | null }>((a, b) => db.from('tp_children').select('family_id, school_id').eq('hq_id', hqId).order('id').range(a, b), 'tp_children'),
+    all<{ id: string; family_id: string | null; school_id: string | null }>((a, b) => db.from('tp_children').select('id, family_id, school_id').eq('hq_id', hqId).order('id').range(a, b), 'tp_children'),
     all<{ family_id: string | null }>((a, b) => db.from('impact_members').select('family_id').eq('hq_id', hqId).eq('role', 'parent').not('accepted_at', 'is', null).is('revoked_at', null).order('id').range(a, b), 'impact_members'),
     db.from('tp_schools').select('id, name').eq('hq_id', hqId).order('name'),
     db.from('tp_venues').select('id, name').eq('hq_id', hqId).order('name'),
@@ -118,8 +136,9 @@ export async function loadAudienceData(db: SupabaseClient, hqId: string): Promis
     const opened = await all<{ family_id: string | null }>((a, b) => db.from('impact_campaign_recipients').select('family_id').eq('hq_id', hqId).eq('campaign_id', lastId).in('status', ['opened', 'unsubscribed']).order('id').range(a, b), 'impact_campaign_recipients')
     openedLast = new Set(opened.map(r => r.family_id).filter((x): x is string => !!x))
   }
+  const firstVisit = await loadFirstVisits(db, hqId, children)
   return {
-    families, children,
+    families, children, firstVisit,
     loggedIn: new Set(members.map(m => m.family_id).filter((x): x is string => !!x)),
     openedLast,
     schools: (schools.data ?? []) as { id: string; name: string }[],

@@ -120,7 +120,9 @@ export const IMPORT_SPEC: Record<Exclude<ImpactSaveCategory, 'registers' | 'dona
     ['dbs_expiry', 'dbs_expiry', date], ['safeguarding_date', 'safeguarding_date', date], ['first_aid_expiry', 'first_aid_expiry', date], ['notes', 'notes', T(4000)]] },
   families: { table: 'tp_families', defaults: {}, cols: [
     ['guardian_name', 'guardian_name', T(200)], ['guardian2_name', 'guardian2_name', T(200)], ['email', 'email', T()], ['phone', 'phone', T()],
-    ['emergency_contact', 'emergency_contact', T()], ['consent_data', 'consent_data', bool], ['consent_photo', 'consent_photo', bool], ['notes', 'notes', T(4000)]] },
+    ['emergency_contact', 'emergency_contact', T()], ['consent_data', 'consent_data', bool], ['consent_photo', 'consent_photo', bool],
+    // The file's own sign-up date only (never the import's): when the family joined (community.joinedDate).
+    ['signed_up_at', 'signed_up', date], ['notes', 'notes', T(4000)]] },
   volunteers: { table: 'tp_volunteers', defaults: { inducted: false, dbs_status: 'n/a' }, cols: [
     ['name', 'name', T(200)], ['email', 'email', T()], ['phone', 'phone', T()], ['inducted', 'inducted', bool], ['induction_date', 'induction_date', date],
     ['dbs_status', 'dbs_status', T()], ['first_aid_expiry', 'first_aid_expiry', date], ['since', 'since', date], ['notes', 'notes', T(4000)]] },
@@ -409,9 +411,10 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     const venueId = venueFor(r.weekend_venue, notes)
     const id = put('families', r, m?.row ?? null, m?.how ?? '', { community_venue_id: venueId }, pool.families, notes)
     // A new family with a weekend venue joins Community through this import: marked so, with the audit row /join would make.
+    // Its sign-up date is the file's (signed_up) or none, never the import's: an imported family isn't a new sign-up.
     if (!m && venueId) {
       const made = ops.find(o => o.kind === 'insert' && o.table === 'tp_families' && o.row.id === id)
-      if (made?.kind === 'insert') Object.assign(made.row, { source: 'community', signed_up_at: ctx.now })
+      if (made?.kind === 'insert') Object.assign(made.row, { source: 'community' })
       // No id: the database makes it (HQ logins may only set these columns, migration 237).
       ops.push({ kind: 'insert', table: 'tp_community_signups', row: { hq_id: ctx.hqId, family_id: id, venue_id: venueId, channel: 'import' } })
     }

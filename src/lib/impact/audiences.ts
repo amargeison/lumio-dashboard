@@ -10,6 +10,7 @@
 //   → no email / no mobile → email bounced ("needs a new email")
 // Unknown is never yes: only consent_data === true and an opt-in === true pass.
 
+import { joinedDate } from './community'
 import { contactBlock, toE164, OWN_CONSENT_BLOCK, type CommsChannel, type Purpose } from './comms-consent'
 import { termOf } from './term'
 
@@ -26,6 +27,8 @@ export interface AudienceFamily {
   marketing_unsubscribed_at?: string | null; data_consent_self_at?: string | null
   source?: string | null; community_venue_id?: string | null
   created_at?: string | null; signed_up_at?: string | null; lapsed_at?: string | null; waitlisted_at?: string | null
+  /** Set when an import made the record: it never counts as a new sign-up (community.joinedDate). */
+  import_batch_id?: string | null
 }
 
 export interface AudienceData {
@@ -39,6 +42,8 @@ export interface AudienceData {
   venues?: { id: string; name: string }[]
   /** The org's own term dates (settings.termDates), for "joined this term". */
   termDates?: unknown
+  /** Each family's first weekend visit (YYYY-MM-DD), for when they joined. */
+  firstVisit?: Map<string, string>
 }
 
 export const AUDIENCE_LABELS: Record<AudienceKind, string> = {
@@ -81,7 +86,8 @@ export function audienceMembers(a: Audience, data: AudienceData, today: string):
     schoolOf.get(c.family_id)!.add(c.school_id)
   }
   const term = termOf(today, data.termDates)
-  const joined = (f: AudienceFamily) => (f.signed_up_at ?? f.created_at ?? '').slice(0, 10)
+  // First visit or sign-up date; an imported record never by the day of the import (community.joinedDate).
+  const joined = (f: AudienceFamily) => joinedDate(f, data.firstVisit?.get(f.id)) ?? ''
   const test: (f: AudienceFamily) => boolean = {
     all: () => true,
     school: (f: AudienceFamily) => !!schoolOf.get(f.id)?.has(a.id ?? ''),

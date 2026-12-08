@@ -100,10 +100,14 @@ export const venueFull = (capacity: number | null | undefined, placed: number) =
 export interface CommunityFamily {
   id: string; source: CommunitySource | null; community_venue_id: string | null
   signed_up_at: string | null; lapsed_at: string | null; waitlisted_at: string | null; created_at?: string | null
+  /** Set when an import made the record (its created date is the import's, not a sign-up). */
+  import_batch_id?: string | null
   /** Has a child at a school (decides school / both). */
   hasSchoolChild: boolean
   /** A school family who said they'll come to weekend sessions too (migration 239). */
   weekend_too?: boolean
+  /** Signed up through the /join page (a form or QR sign-up, tp_community_signups). */
+  joined_via_form?: boolean
 }
 /** One family at one weekend session (any child present). */
 export interface Visit { familyId: string; date: string; venueId: string | null }
@@ -119,6 +123,13 @@ export function visitsBy(visits: Visit[]): Map<string, string[]> {
 /** A school family who said they'll come to weekend sessions too. */
 export const saidWeekends = (f: CommunityFamily) => !!f.weekend_too && (f.hasSchoolChild || f.source === 'school' || f.source === 'both')
 
+/** Signed up for weekend sessions (readiness.weekendFamilies, per family): a weekend venue, the /join page, or "weekends too". */
+export const signedUpForWeekends = (f: Pick<CommunityFamily, 'community_venue_id' | 'weekend_too' | 'joined_via_form'>) =>
+  !!f.community_venue_id || !!f.weekend_too || !!f.joined_via_form
+
+/** Signed up for weekends with no weekend visit yet: the families to chase. */
+export const signedUpNotAttended = (f: CommunityFamily, dates: string[] | undefined) => signedUpForWeekends(f) && !dates?.length
+
 /** In Community: signed up for it, given a weekend venue, or been to a weekend session. */
 export const inCommunity = (f: CommunityFamily, dates: string[] | undefined) =>
   f.source === 'community' || f.source === 'both' || !!f.community_venue_id || !!f.signed_up_at || !!dates?.length
@@ -131,12 +142,26 @@ export function sourceOf(f: CommunityFamily, dates: string[] | undefined): Commu
   return 'community'
 }
 
-/** When the family joined Community: their first weekend visit or their sign-up, whichever came first;
- *  when the record was made only if there's neither. An imported family's sign-up and created dates are the
- *  day of the import, so a family who first came on 10 Oct and was imported in December joined on 10 Oct. */
+export interface JoinFacts { signed_up_at?: string | null; created_at?: string | null; import_batch_id?: string | null }
+
+/**
+ * When a family joined, for Community's "new", Audiences' "New this term" and the welcome emails: their
+ * first weekend visit or their sign-up date, whichever came first. A record an import made is dated only
+ * by those: by its first visit, or by a sign-up date from the file (one before the import day; older
+ * imports stamped the import's own time there). Never by the day of the import, so with neither it has
+ * no joining date and is never "new". Anyone else: when the record was made, if there's neither.
+ */
+export function joinedDate(f: JoinFacts, firstVisit?: string | null): string | null {
+  const made = f.created_at?.slice(0, 10) ?? null
+  let signed = f.signed_up_at?.slice(0, 10) ?? null
+  if (f.import_batch_id && signed && made && signed >= made) signed = null
+  const seen = [firstVisit ?? null, signed].filter((d): d is string => !!d).sort()
+  return seen[0] ?? (f.import_batch_id ? null : made)
+}
+
+/** When the family joined Community (joinedDate, from their first weekend visit). */
 export function joinedOn(f: CommunityFamily, dates: string[] | undefined): string | null {
-  const seen = [dates?.[0], f.signed_up_at?.slice(0, 10)].filter((d): d is string => !!d).sort()
-  return seen[0] ?? f.created_at?.slice(0, 10) ?? null
+  return joinedDate(f, dates?.[0])
 }
 
 export function statusOf(f: CommunityFamily, dates: string[] | undefined, today: string): CommunityStatus {

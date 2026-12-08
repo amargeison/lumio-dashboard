@@ -13,6 +13,7 @@ import { sessionBar, withCoach } from '@/lib/impact/school-card'
 import { SchoolPackLine, SchoolPacks } from './PackIssue'
 import { RecordFormModal } from './RecordForms'
 import { Pencil } from 'lucide-react'
+import { WEEKEND_DEFINITIONS, WEEKEND_LABELS } from '@/lib/impact/readiness'
 
 const STATUS_ORDER = ['enquiry', 'fundraising', 'confirmed', 'running', 'complete', 'renewal']
 /** The Overview's groups (the same as its tiles count). */
@@ -68,11 +69,15 @@ export default function SchoolsTab({ initialId, initialStatus }: { initialId?: s
               {([
                 [selected.children ?? '—', 'CHILDREN'],
                 [d?.activationPct != null ? `${d.activationPct}%` : '—', 'PARENT ACTIVATION'],
-                [d?.conversionPct != null ? `${d.conversionPct}%` : '—', 'WEEKEND CONVERSION'],
-              ] as [string | number, string][]).map(([v, l]) => (
-                <div key={l} style={{ background: '#22222A', borderRadius: 10, padding: '10px 15px', textAlign: 'center' }}>
+                [d?.conversionPct != null ? `${d.conversionPct}%` : '—', WEEKEND_LABELS.signedUp.toUpperCase(),
+                  d?.weekend ? `${d.weekend.signedUp} of ${d.weekend.children}${d.weekend.noVenue ? ` · ${d.weekend.noVenue} no venue yet` : ''}` : undefined, WEEKEND_DEFINITIONS.signedUp],
+                [d?.weekend?.attendedPct != null ? `${d.weekend.attendedPct}%` : '—', WEEKEND_LABELS.attended.toUpperCase(),
+                  d?.weekend ? `${d.weekend.attended} of ${d.weekend.children}` : undefined, WEEKEND_DEFINITIONS.attended],
+              ] as [string | number, string, string?, string?][]).map(([v, l, sub, tip]) => (
+                <div key={l} title={tip} style={{ background: '#22222A', borderRadius: 10, padding: '10px 15px', textAlign: 'center', cursor: tip ? 'help' : undefined }}>
                   <div style={{ fontSize: 19, fontWeight: 900, color: TP_RED }}>{v}</div>
                   <div style={{ fontSize: 8.5, color: '#8A847E', fontWeight: 800, letterSpacing: 0.5 }}>{l}</div>
+                  {sub && <div style={{ fontSize: 9.5, color: '#C9C4BE', marginTop: 2 }}>{sub}</div>}
                 </div>
               ))}
             </div>
@@ -246,9 +251,10 @@ export default function SchoolsTab({ initialId, initialStatus }: { initialId?: s
                   {([
                     [s.children ?? '—', 'CHILDREN'],
                     [d?.activationPct != null ? `${d.activationPct}%` : '—', 'ACTIVATED'],
-                    [d?.conversionPct != null ? `${d.conversionPct}%` : '—', 'CONVERTED'],
-                  ] as [string | number, string][]).map(([v, l]) => (
-                    <div key={l}>
+                    [d?.conversionPct != null ? `${d.conversionPct}%` : '—', 'SIGNED UP', WEEKEND_DEFINITIONS.signedUp],
+                    [d?.weekend?.attendedPct != null ? `${d.weekend.attendedPct}%` : '—', 'ATTENDED', WEEKEND_DEFINITIONS.attended],
+                  ] as [string | number, string, string?][]).map(([v, l, tip]) => (
+                    <div key={l} title={tip}>
                       <div style={{ fontSize: 15, fontWeight: 900, color: TP_RED }}>{v}</div>
                       <div style={{ fontSize: 8, color: '#8A847E', fontWeight: 800, letterSpacing: 0.5 }}>{l}</div>
                     </div>

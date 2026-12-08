@@ -29,6 +29,7 @@
 // out, so an email never says "at ," or invents a detail.
 
 import { skipReason, type AudienceFamily } from './audiences'
+import { joinedDate } from './community'
 import { addDays, daysBetween } from './comms-settings'
 import { longDate, nextDate } from './weekly'
 
@@ -125,6 +126,8 @@ export interface AutomationWorld {
   weekday: number
   org: string
   families: (AudienceFamily & { created_at?: string | null })[]
+  /** Each family's first weekend visit (YYYY-MM-DD), for when they joined. */
+  firstVisit?: Map<string, string>
   children: { id: string; family_id: string | null; programme_id: string | null; school_id: string | null }[]
   programmes: { id: string; school_id: string | null; current_week: number | null; status?: string | null; start_date?: string | null }[]
   /** School names, for {school} in programme_week. */
@@ -189,9 +192,12 @@ function due(a: AutomationRow, w: AutomationWorld, all: AutomationRow[]): Due[] 
     const since = a.config.since ? Date.parse(a.config.since) : NaN
     if (Number.isNaN(since)) return out
     for (const f of w.families) {
-      const joinedAt = f.signed_up_at ?? f.created_at ?? ''
-      const joined = joinedAt.slice(0, 10)
-      if (!joined || !(Date.parse(joinedAt) >= since) || f.waitlisted_at) continue
+      // A record an import made is never a new sign-up: it isn't welcomed, whatever its dates.
+      if (f.import_batch_id || f.waitlisted_at) continue
+      const joined = joinedDate(f, w.firstVisit?.get(f.id))
+      // The exact moment when it's the sign-up itself (switched on at 5pm: not those who joined that morning).
+      const joinedAt = joined && (f.signed_up_at ?? f.created_at ?? '').slice(0, 10) === joined ? (f.signed_up_at ?? f.created_at)! : `${joined}T23:59:59Z`
+      if (!joined || !(Date.parse(joinedAt) >= since)) continue
       const age = daysBetween(joined, w.today)
       const steps = [['instant', 0, 2], ['day1', 1, 3], ['day7', 7, 9]] as const
       const next = steps.find(([id, lo, hi]) => age >= lo && age <= hi && !w.done.has(`${a.id}|${f.id}|${id}`))
@@ -320,6 +326,20 @@ export function programmeWeekNotes(w: AutomationWorld, config: AutomationConfig 
     if (!w.children.some(c => c.programme_id === p.id && c.family_id)) notes.push(`${name(p)}: no children with a family are linked to this programme.`)
   }
   return notes
+}
+
+/**
+ * For "Who would get it today" on the welcome: families an import added in the welcome's window (the
+ * last 9 days), which it leaves out on purpose. Records an import makes are never a new sign-up, so
+ * they don't get the welcome; families who sign up themselves do. Always says so, so it can be checked.
+ */
+export function welcomeImportNotes(w: Pick<AutomationWorld, 'families' | 'today'>): string[] {
+  const recent = w.families.filter(f => f.import_batch_id && f.created_at && daysBetween(f.created_at.slice(0, 10), w.today) <= 9)
+    .sort((a, b) => a.guardian_name.localeCompare(b.guardian_name))
+  const names = recent.slice(0, 10).map(f => f.guardian_name).join(', ') + (recent.length > 10 ? `, and ${recent.length - 10} more` : '')
+  return [recent.length
+    ? `Not welcomed: ${recent.length} ${recent.length === 1 ? 'family' : 'families'} added by an import in the last 9 days (${names}). Families an import adds never get the welcome; only families who sign up themselves do.`
+    : 'Families added by an import never get the welcome; only families who sign up themselves do.']
 }
 
 export function selectAutomations(automations: AutomationRow[], w: AutomationWorld): Selection {

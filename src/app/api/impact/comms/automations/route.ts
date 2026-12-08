@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { impactHq } from '@/lib/impact/import-auth'
-import { AUTOMATION_KINDS, AUTOMATION_META, AUTOMATION_PURPOSE, programmeWeekNotes, sampleFor, testNote, type AutomationKind, type AutomationRow } from '@/lib/impact/automations'
+import { AUTOMATION_KINDS, AUTOMATION_META, AUTOMATION_PURPOSE, programmeWeekNotes, sampleFor, testNote, welcomeImportNotes, type AutomationKind, type AutomationRow } from '@/lib/impact/automations'
 import { loadWorld, previewAutomations } from '@/lib/impact/automation-server'
 import { brandFor, type ImpactOrgSettings } from '@/lib/impact/org'
 import { allowanceCheck, mailerFor, type OrgRow } from '@/lib/impact/comms-server'
@@ -72,7 +72,9 @@ export async function POST(req: NextRequest) {
     const mine = <T extends { kind: string }>(xs: T[]) => xs.filter(x => x.kind === kind)
     // Programme week finding nobody says why, per programme.
     const notes = kind === 'programme_week' && !mine(sel.send).length
-      ? programmeWeekNotes(await loadWorld(db, hqId, orgName, new Date(), org.settings as Parameters<typeof loadWorld>[4]), list.find(a => a.kind === kind)?.config) : []
+      ? programmeWeekNotes(await loadWorld(db, hqId, orgName, new Date(), org.settings as Parameters<typeof loadWorld>[4]), list.find(a => a.kind === kind)?.config)
+      // Welcome: which imported families it leaves out, so the rule can be checked.
+      : kind === 'welcome' ? welcomeImportNotes(await loadWorld(db, hqId, orgName, new Date(), org.settings as Parameters<typeof loadWorld>[4])) : []
     return NextResponse.json({
       notes,
       send: mine(sel.send).map(c => ({ name: c.guardian, step: c.step, subject: c.subject, body: c.body })),

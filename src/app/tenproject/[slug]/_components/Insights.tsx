@@ -7,6 +7,7 @@ import React from 'react'
 import { TrendingUp, Users, Download, Sparkles, HeartHandshake, MapPin, ShieldCheck, PieChart, Repeat, Coins, Quote, School, Gift } from 'lucide-react'
 import { Card, SectionTitle, Pill } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
+import { WeekendFootnote, WeekendMeasureRows } from './WeekendConversion'
 import { useImpact } from './ImpactDataContext'
 import { openFunderDoc } from '../_lib/funder-docs'
 import { sessionBar } from '@/lib/impact/school-card'
@@ -204,10 +205,17 @@ function LiveInsightsBody({ insights: L, volunteerLabel, volunteersOn = true }: 
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
       <Card>
-        <SectionTitle sub="Children reached in curriculum time who were marked present on a weekend register">School → weekend conversion</SectionTitle>
+        <SectionTitle sub="Of each school’s children: signed up for weekends (the headline), and attended a weekend session">School → weekend conversion</SectionTitle>
         {L.conversion.need ? <Note text={needNote(L.conversion.need)} />
-          : L.conversion.rows.length === 0 ? <Note text={needNote('school registers')} />
-          : <div style={{ display: 'grid', gap: 7 }}>{L.conversion.rows.map(r => <BarRow key={r.school} label={`${r.school} (${r.converted}/${r.reached})`} pct={r.pct} width={170} />)}</div>}
+          : <div style={{ display: 'grid', gap: 12 }}>
+              {L.conversion.rows.length > 1 && (
+                <div><div style={{ fontSize: 11.5, fontWeight: 900, color: TP_DARK, marginBottom: 4 }}>All schools</div><WeekendMeasureRows m={L.conversion.total} /></div>
+              )}
+              {L.conversion.rows.map(r => (
+                <div key={r.school}><div style={{ fontSize: 11.5, fontWeight: 800, color: TP_DARK, marginBottom: 4 }}>{r.school}</div><WeekendMeasureRows m={r} /></div>
+              ))}
+              <WeekendFootnote />
+            </div>}
         {L.intent.schoolFamilies > 0 && (
           <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #F0EBE5', fontSize: 12.5, color: TP_DARK }}>
             <b>School → weekend intent:</b> {L.intent.said} of {L.intent.schoolFamilies} school famil{L.intent.schoolFamilies === 1 ? 'y' : 'ies'} said they’ll come at weekends

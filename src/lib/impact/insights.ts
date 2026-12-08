@@ -7,7 +7,7 @@
 // social value aren't computed at all until their data exists (TIER_2).
 
 import { complianceItems, compliancePeople, isoToday, longDate, type ComplianceItem } from './compliance'
-import { evidenceFromRows, pct, registerOwner, scoreSchool, sessionRates, VERDICT_LABEL, type PesspnVerdict } from './readiness'
+import { evidenceFromRows, pct, scoreSchool, sessionRates, VERDICT_LABEL, weekendAttenders, weekendFamilies, weekendMeasures, type PesspnVerdict, type WeekendMeasure } from './readiness'
 import type { LiveRows } from './live-context'
 
 export type InsightRows = LiveRows
@@ -18,7 +18,8 @@ export interface SessionPoint { date: string; pct: number; tip: string }
 export interface SchoolRow { id: string; school: string; children: number; sessions: number; attendancePct: number | null; score: number; verdict: PesspnVerdict; band: string }
 export interface Share { label: string; n: number; pct: number }
 export interface Flag { label: string; need: string; recorded: number; shares: Share[] }
-export interface ConversionRow { school: string; reached: number; converted: number; pct: number }
+/** School → weekend, both measures out of the school's children (readiness.weekendMeasures). */
+export interface ConversionRow extends WeekendMeasure { school: string }
 export interface CpdRow { school: string; records: number; people: number }
 
 export interface LiveInsights {
@@ -28,7 +29,7 @@ export interface LiveInsights {
   attendance: { need: string | null; sessions: SessionPoint[]; overallPct: number | null }
   schools: { need: string | null; rows: SchoolRow[] }
   demographics: { need: string | null; children: number; yearGroups: Share[]; flags: Flag[] }
-  conversion: { need: string | null; rows: ConversionRow[] }
+  conversion: { need: string | null; rows: ConversionRow[]; total: WeekendMeasure }
   /** School → weekend intent: school families who said they'll come at weekends (tp_families.weekend_too), and of those, who have. */
   intent: { schoolFamilies: number; said: number; came: number }
   compliance: {
@@ -142,22 +143,21 @@ export function demographics(rows: InsightRows): LiveInsights['demographics'] {
   }
 }
 
-/** Per school: of the children present in curriculum time, those marked present on a weekend register
- *  themselves (the FAQ's definition). A family with a weekend venue, or a brother or sister who came,
- *  doesn't make a child converted. */
+/** Families who signed up through the /join page (form or QR). */
+export const joinPageFamilies = (rows: Pick<InsightRows, 'signups'>) =>
+  new Set((rows.signups ?? []).filter(x => x.channel === 'form' || x.channel === 'qr').map(x => x.family_id))
+
+/** Per school, and in total: signed up for weekends (the headline) and attended a weekend session, out of
+ *  the school's children, with the gap between them. Schools with no children are left out. */
 export function weekendConversion(rows: InsightRows): LiveInsights['conversion'] {
-  const sessions = rows.sessions ?? [], marks = (rows.attendance ?? []).filter(a => a.present)
-  if (!sessions.some(s => s.kind === 'weekend')) return { need: 'weekend sessions', rows: [] }
-  const kindOf = new Map(sessions.map(s => [s.id, s.kind]))
-  const weekendChildren = new Set(marks.filter(a => kindOf.get(a.session_id) === 'weekend').map(a => a.child_id))
-  const ownerOf = registerOwner(rows)
-  const curriculum = marks.filter(a => kindOf.get(a.session_id) === 'school')
-  const out = rows.schools.map((s): ConversionRow => {
-    const reached = [...new Set(curriculum.filter(a => ownerOf(a) === s.id).map(a => a.child_id))]
-    const converted = reached.filter(id => weekendChildren.has(id)).length
-    return { school: s.name, reached: reached.length, converted, pct: pct(converted, reached.length) ?? 0 }
-  }).filter(r => r.reached > 0).sort((a, b) => b.pct - a.pct || a.school.localeCompare(b.school))
-  return { need: null, rows: out }
+  const out = rows.schools.map((s): ConversionRow => ({ school: s.name, ...weekendMeasures(rows, s.id) }))
+    .filter(r => r.children > 0)
+    .sort((a, b) => (b.signedUpPct ?? 0) - (a.signedUpPct ?? 0) || (b.attendedPct ?? 0) - (a.attendedPct ?? 0) || a.school.localeCompare(b.school))
+  const sum = (k: 'children' | 'signedUp' | 'noVenue' | 'attended' | 'gap') => out.reduce((n, r) => n + r[k], 0)
+  const total: WeekendMeasure = { children: sum('children'), signedUp: sum('signedUp'), noVenue: sum('noVenue'), attended: sum('attended'), gap: sum('gap'), signedUpPct: null, attendedPct: null }
+  total.signedUpPct = pct(total.signedUp, total.children); total.attendedPct = pct(total.attended, total.children)
+  const any = weekendFamilies(rows).signedUp.size > 0 || weekendAttenders(rows).size > 0
+  return { need: !out.length ? 'school children' : !any ? 'weekend sign-ups or weekend registers' : null, rows: out, total }
 }
 
 /** School families (a child at a school) who said they'll come at weekends, and how many of those have been to a weekend session. */

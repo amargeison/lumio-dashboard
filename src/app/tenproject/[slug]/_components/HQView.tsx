@@ -26,6 +26,7 @@ import { termOf } from '@/lib/impact/term'
 import { usePackAccess, usePackChildren } from './PackIssue'
 import { formatDayTime } from '@/lib/impact/session-time'
 import ImpactGettingStarted from './ImpactGettingStarted'
+import { WeekendFootnote, WeekendMeasureRows } from './WeekendConversion'
 
 const STATUS_TONE: Record<string, 'red' | 'green' | 'amber' | 'grey' | 'dark'> = {
   running: 'green',
@@ -266,7 +267,13 @@ export default function HQView({ section, onSectionChange }: {
             <SectionTitle sub="School → weekend — the metric that matters (per school in the full build)">
               <TrendingUp size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Conversion funnel
             </SectionTitle>
-            {FUNNEL.length === 0 && <EmptyState compact title="No conversion data yet" sub="Builds from in-school registers, parent activations and weekend check-ins." />}
+            {ctx.mode === 'live' && ctx.insights && !ctx.insights.conversion.need ? (
+              // Live: both measures across every school (signed up first), as on Insights.
+              <button onClick={() => goTo('insights')} style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }}>
+                <WeekendMeasureRows m={ctx.insights.conversion.total} />
+                <WeekendFootnote />
+              </button>
+            ) : FUNNEL.length === 0 && <EmptyState compact title="No conversion data yet" sub="Builds from school children, weekend sign-ups and weekend registers." />}
             <div style={{ display: 'grid', gap: 7 }}>
               {FUNNEL.map(f => (
                 <div key={f.stage}>

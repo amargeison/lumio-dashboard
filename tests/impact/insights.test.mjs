@@ -139,9 +139,8 @@ test('gender reads in words, including prefer not to say', () => {
   assert.deepEqual(buildInsights(with_({ children }), today).demographics.flags[0].shares.map(s => s.label), ['Prefer not to say', 'Other'])
 })
 
-test('conversion: no weekend session means the section asks for one', () => {
-  assert.equal(I.conversion.need, 'weekend sessions')
-  assert.deepEqual(I.conversion.rows, [])
+test('conversion: no weekend sign-up and no weekend register means the section asks for one', () => {
+  assert.equal(I.conversion.need, 'weekend sign-ups or weekend registers')
 })
 test('conversion: only a child marked present on a weekend register counts — not through a brother or sister; absent or curriculum-only does not', () => {
   const sibling = child('sib', null, null, 'Y1', { family_id: 'f-h1' })
@@ -153,8 +152,8 @@ test('conversion: only a child marked present on a weekend register counts — n
   assert.equal(r.need, null)
   assert.deepEqual(r.rows, [
     // h0 came; h1's sibling came but h1 didn't, so h1 isn't converted (the FAQ: children marked present on a weekend register).
-    { school: 'Harborne Fields Primary', reached: 6, converted: 1, pct: 17 },
-    { school: 'Willowbank Primary', reached: 6, converted: 1, pct: 17 },
+    { school: 'Harborne Fields Primary', children: 6, signedUp: 0, noVenue: 0, attended: 1, gap: 0, signedUpPct: 0, attendedPct: 17 },
+    { school: 'Willowbank Primary', children: 6, signedUp: 0, noVenue: 0, attended: 1, gap: 0, signedUpPct: 0, attendedPct: 17 },
   ])
 })
 
@@ -176,7 +175,7 @@ test('compliance: CPD by school, or a note when there is none', () => {
 
 test('an empty org: tiles of zeros, and every section names what it needs', () => {
   assert.deepEqual(E.headline.map(h => h.value), ['0', '0', '0', '0%', '0', '0'])
-  assert.deepEqual([E.reach.need, E.attendance.need, E.schools.need, E.demographics.need, E.conversion.need, E.compliance.need, E.compliance.cpdNeed], ['registers', 'registers', 'schools', 'children', 'weekend sessions', 'coaches or volunteers', 'CPD records'])
+  assert.deepEqual([E.reach.need, E.attendance.need, E.schools.need, E.demographics.need, E.conversion.need, E.compliance.need, E.compliance.cpdNeed], ['registers', 'registers', 'schools', 'children', 'school children', 'coaches or volunteers', 'CPD records'])
   assert.doesNotMatch(JSON.stringify(E), /NaN|undefined/)
 })
 test('sessions with no register show no rate, rather than 0%', () => {
@@ -237,7 +236,7 @@ test('readiness stays on the page and out of the documents', () => {
 })
 test('conversion appears in the documents once weekend sessions exist', () => {
   const ctx = live(with_({ sessions: [...lumioTest.sessions, session('wk', null, '2026-10-03', 'weekend')], attendance: [...lumioTest.attendance, mark('wk', 'h0')] }))
-  for (const html of docs(ctx)) { assertCleanDoc(html); assert.match(html, /1 of 6 children|<td>6<\/td><td>1<\/td><td>17%<\/td>/) }
+  for (const html of docs(ctx)) { assertCleanDoc(html); assert.match(html, /<td>6<\/td><td>0 \(0%\)<\/td><td>1 \(17%\)<\/td><td>0<\/td>|0% of 6 children at Harborne Fields Primary signed up for weekend sessions and 17% have attended one/) }
 })
 const recorded = n => kids.map((k, i) => i < n ? { ...k, send: i === 0, fsm: i < 2, pupil_premium: false, gender: i % 2 ? 'male' : 'female' } : k)
 const [funderPack, termReport, bid] = ['funder-pack', 'term-report', 'bid-narrative']
@@ -320,8 +319,12 @@ test('regression: readiness is identical apart from the Priority Reach line', ()
   }
 })
 test('regression: every Insights section is identical', () => {
-  const { intent, ...rest } = I
-  assert.deepEqual(rest, snapshot.insights)
+  const { intent, conversion, ...rest } = I
+  const { conversion: before, ...was } = snapshot.insights
+  assert.deepEqual(rest, was)
+  assert.deepEqual(before, { need: 'weekend sessions', rows: [] })
+  // Conversion changed shape on 8 Dec (signed up and attended): still nothing to show for Lumio Test's fixture.
+  assert.equal(conversion.need, 'weekend sign-ups or weekend registers')
   // New in 239: Lumio Test's 12 school families, none marked "coming at weekends too" yet.
   assert.deepEqual(intent, { schoolFamilies: 12, said: 0, came: 0 })
 })

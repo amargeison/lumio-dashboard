@@ -15,7 +15,7 @@ import { TEN_PROJECT_COPY } from '@/data/tenproject/portal-copy'
 import { GENERIC_BRAND } from './org'
 import { NO_COACH } from './school-card'
 import { complianceItems, compliancePeople, dbsCertificate, isoToday, needsAction, roleLabel, staffCertificates, volunteerCertificates } from './compliance'
-import { headlineTiles, weekendConversion } from './insights'
+import { headlineTiles, joinPageFamilies, weekendConversion } from './insights'
 import { activationPct, familiesMessagedNoLogin } from './members'
 import { cohortLabel, nextSevenDays, pickRegisterSession, sessionDay } from './register-session'
 import type { FamilySession } from './family-week'
@@ -87,7 +87,9 @@ export interface LiveRows {
   volunteers?: { id: string; name: string; email: string | null; phone: string | null; venue_id: string | null; inducted: boolean; induction_date: string | null; dbs_status: string; dbs_expiry?: string | null; first_aid_expiry?: string | null; since: string | null; notes: string | null }[]
   families?: { id: string; guardian_name: string; email: string | null; phone: string | null; emergency_contact: string | null; consent_data: boolean | null; consent_photo: boolean | null; unsubscribed_at: string | null; resubscribed_at?: string | null; marketing_unsubscribed_at?: string | null; opt_in_email?: boolean; email_opt_in_at?: string | null; email_opt_in_source?: string | null; data_consent_self_at?: string | null; email_bounced_at?: string | null; email_bounce_reason?: string | null; weekend_too?: boolean | null
     // 237 — Community
-    source?: 'school' | 'community' | 'both' | null; community_venue_id?: string | null; signed_up_at?: string | null; lapsed_at?: string | null; waitlisted_at?: string | null; checkin_code?: string | null; created_at?: string | null }[]
+    source?: 'school' | 'community' | 'both' | null; community_venue_id?: string | null; signed_up_at?: string | null; lapsed_at?: string | null; waitlisted_at?: string | null; checkin_code?: string | null; created_at?: string | null
+    /** Set when an import made the record. */
+    import_batch_id?: string | null }[]
   children?: { id: string; family_id: string | null; name: string; date_of_birth: string | null; year_group: string | null; school_id: string | null; programme_id: string | null; medical_notes: string | null; photo_consent: boolean | null; fee_status: string; gender?: string | null; fsm?: boolean | null; pupil_premium?: boolean | null; stickers: number; send?: boolean | null }[]
   sessions?: { id: string; kind: string; programme_id: string | null; venue_id: string | null; session_date: string; week_number?: number | null; lead_staff_id: string | null }[]
   attendance?: { session_id: string; child_id: string; present: boolean; via: string }[]
@@ -97,6 +99,8 @@ export interface LiveRows {
   members?: { role: string; family_id: string | null; accepted_at: string | null; revoked_at: string | null }[]
   /** Families with an app message filed for them. */
   appMessaged?: string[]
+  /** Weekend sign-ups (237): form / qr are the /join page; import and hq aren't a family signing up. */
+  signups?: { family_id: string; channel: string; created_at: string }[]
 }
 
 const EVENT_TYPE: Record<string, string> = {
@@ -128,7 +132,9 @@ export function mapLiveRows(rows: LiveRows, today = isoToday(), termDates?: unkn
   const coachOf = (programmeId: string | undefined) => staffName.get(leadStaff.get(programmeId ?? '') ?? '') ?? NO_COACH
   const raisedFor = (campaignId: string) => pounds(rows.donations.filter(d => d.campaign_id === campaignId).reduce((n, d) => n + d.amount_pence, 0))
 
-  const conversion = weekendConversion(rows).rows
+  const weekend = weekendConversion(rows)
+  // No weekend sign-ups or registers anywhere yet: blank ("—"), not 0%.
+  const conversion = weekend.need ? [] : weekend.rows
   data.SCHOOLS = rows.schools.map((s): DemoSchool => {
     const progs = rows.programmes.filter(p => p.school_id === s.id)
     const live = progs.find(p => p.status === 'running') ?? progs[0]
@@ -172,7 +178,9 @@ export function mapLiveRows(rows: LiveRows, today = isoToday(), termDates?: unkn
       sessionTips: bySession.map(x => `${shortDate(x.date)} · ${x.pct}%`),
       // Null shows as "—": the school has no families, or no children reached yet.
       activationPct: activationPct(rows.children ?? [], rows.members, s.id, rows.programmes),
-      conversionPct: conversion.find(c => c.school === s.name)?.pct ?? null,
+      // The headline is "signed up for weekends"; attended sits beside it (weekend).
+      conversionPct: conversion.find(c => c.school === s.name)?.signedUpPct ?? null,
+      weekend: conversion.find(c => c.school === s.name),
       kit: '—',
       fundraising: camp ? { raised: raisedFor(camp.id), target: pounds(camp.target_pence), supporters: rows.donations.filter(d => d.campaign_id === camp.id).length } : undefined,
       notes: s.notes ? [s.notes] : [],
@@ -461,6 +469,7 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
     medical: k.medical_notes, photoConsent: k.photo_consent, feeStatus: k.fee_status, stickers: k.stickers,
   })
   const logins = new Set((rows.members ?? []).filter(m => m.role === 'parent' && m.accepted_at && !m.revoked_at && m.family_id).map(m => m.family_id!))
+  const joinForm = joinPageFamilies(rows)
   return {
     families: (rows.families ?? []).map(f => ({
       id: f.id, guardian: f.guardian_name, email: f.email, phone: f.phone, consentData: f.consent_data, consentPhoto: f.consent_photo,
@@ -470,6 +479,7 @@ export function buildPeople(rows: LiveRows): ImpactPeople {
       community: {
         source: f.source ?? null, venueId: f.community_venue_id ?? null, signedUpAt: f.signed_up_at ?? null, lapsedAt: f.lapsed_at ?? null,
         waitlistedAt: f.waitlisted_at ?? null, checkinCode: f.checkin_code ?? null, createdAt: f.created_at ?? null, weekendToo: !!f.weekend_too,
+        importBatchId: f.import_batch_id ?? null, joinedViaForm: joinForm.has(f.id),
         hasSchoolChild: kids.some(k => k.family_id === f.id && !!k.school_id),
       },
     })),
