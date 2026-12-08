@@ -41,7 +41,7 @@ function summaryLine(e: Entry) {
 }
 
 export default function ImportHistoryCard() {
-  const { org } = useImpact()
+  const { org, reload } = useImpact()
   const [list, setList] = useState<Entry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ entry: Entry; check: Check | null; busy: boolean; error: string | null; done?: number; restored?: number } | null>(null)
@@ -71,6 +71,8 @@ export default function ImportHistoryCard() {
     try {
       const r = await call('/api/impact/import/history', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: dialog.entry.id, action: 'undo' }) })
       setDialog({ ...dialog, busy: false, done: r.total, restored: r.restoreTotal ?? 0 })
+      // The portal's figures still count what was just deleted until it reloads its data.
+      reload?.()
       load()
     } catch (e) {
       const data = (e as Error & { data?: { blocked?: { line: string }[] } }).data
