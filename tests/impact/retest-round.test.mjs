@@ -46,6 +46,10 @@ test('2. the venue town, everywhere the address or postcode shows', () => {
   for (const f of ['VenuesTab.tsx', 'RegisterViews.tsx', 'CommunityTab.tsx', 'WeekendRegister.tsx', 'ParentWeekend.tsx', 'ParentApp.tsx'])
     assert.match(src(C + f), /venuePlace\(/, f)
   assert.match(src('src/lib/impact/weekly.ts'), /venuePlace\(\{ town: l\.town, postcode: l\.postcode \}\)/)
+  // The register screen's header: from tp_venues (HQ) or impact_weekend_venues (a coach), as the RPC has no address.
+  const reg = src(C + 'WeekendRegister.tsx')
+  assert.match(reg, /select\('address, town, postcode'\)\.eq\('id', venueId\)/)
+  assert.match(reg, /\{place && <div/)
   // The family app takes the town from impact_weekend_venues (237's impact_parent_weekend has none).
   assert.match(src(C + 'ParentWeekend.tsx'), /town: v\?\.town \?\? null/)
 })
