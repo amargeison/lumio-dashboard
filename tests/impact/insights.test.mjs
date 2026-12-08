@@ -143,7 +143,7 @@ test('conversion: no weekend session means the section asks for one', () => {
   assert.equal(I.conversion.need, 'weekend sessions')
   assert.deepEqual(I.conversion.rows, [])
 })
-test('conversion: a family counts through any of its children; absent or curriculum-only does not', () => {
+test('conversion: only a child marked present on a weekend register counts — not through a brother or sister; absent or curriculum-only does not', () => {
   const sibling = child('sib', null, null, 'Y1', { family_id: 'f-h1' })
   const r = buildInsights(with_({
     children: [...kids, sibling],
@@ -152,7 +152,8 @@ test('conversion: a family counts through any of its children; absent or curricu
   }), today).conversion
   assert.equal(r.need, null)
   assert.deepEqual(r.rows, [
-    { school: 'Harborne Fields Primary', reached: 6, converted: 2, pct: 33 },
+    // h0 came; h1's sibling came but h1 didn't, so h1 isn't converted (the FAQ: children marked present on a weekend register).
+    { school: 'Harborne Fields Primary', reached: 6, converted: 1, pct: 17 },
     { school: 'Willowbank Primary', reached: 6, converted: 1, pct: 17 },
   ])
 })

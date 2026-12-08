@@ -8,7 +8,9 @@
 // Writing a plan:
 //   1. an impact_imports row (finished_at empty until the end)
 //   2. every new row, stamped with that import, in link order
-//   3. then the updates to existing rows (never stamped — undo leaves them alone)
+//   3. then the updates to existing rows (never stamped). What each update replaced
+//      is kept with the import (counts.restore), so an undo puts those values back
+//      (restoreUpdates), column by column, unless the row has been edited since
 //   4. a fingerprint of each row the import created, kept with the import, so the
 //      undo dialog can say how many have been edited since
 // If creating rows fails, the import undoes itself and nothing it made is left.
@@ -45,7 +47,7 @@ export async function loadExisting(db: SupabaseClient, hqId: string): Promise<Ex
     all<Row>(db, hqId, 'tp_schools', '*'), all<Row>(db, hqId, 'tp_programmes', '*'), all<Row>(db, hqId, 'tp_venues', '*'), all<Row>(db, hqId, 'tp_staff', '*'),
     all<Row>(db, hqId, 'tp_families', '*'), all<Row>(db, hqId, 'tp_volunteers', '*'), all<Row>(db, hqId, 'tp_children', '*'), all<Row>(db, hqId, 'tp_fundraising_events', '*'),
     all<Row>(db, hqId, 'tp_donations', 'id, donor_name, amount_pence, donated_on'), all<Row>(db, hqId, 'tp_sessions', 'id, kind, session_date, programme_id, venue_id'),
-    all<Row>(db, hqId, 'tp_attendance', 'id, session_id, child_id'), all<Row>(db, hqId, 'tp_impact_responses', 'id, child_id, comment'),
+    all<Row>(db, hqId, 'tp_attendance', 'id, session_id, child_id, present'), all<Row>(db, hqId, 'tp_impact_responses', 'id, child_id, comment'),
     all<Row>(db, hqId, 'tp_cpd', 'id, school_id, staff_name, course, cpd_date'), all<PackItem & Row>(db, hqId, 'tp_pack_items', '*'),
     all<Row>(db, hqId, 'tp_pack_sizes', 'child_id, item_id, size'), all<Row>(db, hqId, 'tp_pack_issues', 'id, child_id, item_id'),
     all<Row>(db, hqId, 'tp_pack_payments', 'id, child_id, item_id'),
@@ -97,7 +99,10 @@ export type RunResult = { importId: string; ok: true } | { importId: string | nu
 
 export async function runImport(db: SupabaseClient, hqId: string, fileName: string, plan: ImportPlan, counts: Record<string, unknown>, newId: () => string): Promise<RunResult> {
   const importId = newId()
-  const made = await db.from('impact_imports').insert({ id: importId, hq_id: hqId, file_name: fileName.slice(0, 300) || 'Import', counts: { summary: counts } })
+  // Kept from the start, so an import that stops part-way can still be undone in full.
+  const restore = restoreList(plan.ops)
+  const kept = { summary: counts, written: plan.written, restore }
+  const made = await db.from('impact_imports').insert({ id: importId, hq_id: hqId, file_name: fileName.slice(0, 300) || 'Import', counts: kept })
   if (made.error) { trace('history row refused', { hqId, error: made.error.message }); return { importId: null, ok: false, error: 'The import couldn’t be started. Please sign in again and retry.', rolledBack: false } }
   trace('started', { hqId, importId, ops: plan.ops.length })
 
@@ -147,7 +152,7 @@ export async function runImport(db: SupabaseClient, hqId: string, fileName: stri
   })
 
   const fp = await fingerprints(db, hqId, importId).catch(e => { trace('fingerprints failed', { hqId, importId, error: String(e) }); return {} })
-  const done = await db.from('impact_imports').update({ counts: { summary: counts, fp }, ...(failed ? {} : { finished_at: new Date().toISOString() }) }).eq('id', importId).eq('hq_id', hqId)
+  const done = await db.from('impact_imports').update({ counts: { ...kept, fp }, ...(failed ? {} : { finished_at: new Date().toISOString() }) }).eq('id', importId).eq('hq_id', hqId)
   if (done.error) trace('finish not recorded', { hqId, importId, error: done.error.message })
   if (failed) {
     trace('updates failed', { hqId, importId, failed, of: updates.length, error: firstError })
@@ -179,3 +184,103 @@ export type Blocked = { table: string; on: string; count: number; names: string[
 /** "3 register entries not from this import point at children it added (Maya Reilly, Finn Okafor)". */
 export const blockedLine = (b: Blocked) =>
   `${words(b.table, b.count)} not from this import ${b.count === 1 ? 'points' : 'point'} at ${words(b.on)} it added${b.names.length ? ` (${b.names.join(', ')}${b.count > b.names.length ? '…' : ''})` : ''}`
+
+// ── Undo: putting updated rows back ─────────────────────────────────────────
+/** One row the import updated: the values it replaced (prev) and the ones it wrote (next). */
+export type Restore = { t: string; id?: string; child?: string; item?: string; prev: Record<string, unknown>; next: Record<string, unknown> }
+
+export function restoreList(ops: Op[]): Restore[] {
+  const out: Restore[] = []
+  for (const op of ops) {
+    if (op.kind === 'update' && op.prev) out.push({ t: op.table, id: op.id, prev: op.prev, next: op.patch })
+    else if (op.kind === 'size' && op.prev !== undefined) out.push({ t: 'tp_pack_sizes', child: op.childId, item: op.itemId, prev: { size: op.prev }, next: { size: op.size } })
+  }
+  return out
+}
+
+/** The links an update made to another row; undoing the update removes them. */
+export const LINK_TABLE: Record<string, string> = {
+  school_id: 'tp_schools', programme_id: 'tp_programmes', family_id: 'tp_families', venue_id: 'tp_venues', community_venue_id: 'tp_venues',
+  campaign_id: 'tp_fundraising_campaigns', event_id: 'tp_fundraising_events', session_id: 'tp_sessions', child_id: 'tp_children',
+}
+const sameVal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+/**
+ * For each restore, the columns that still hold what the import wrote (those go back)
+ * and the ones edited since (left as they are). Pure: `now` is each row as it is now.
+ */
+export function planRestore(restore: Restore[], now: Map<string, Record<string, unknown>>) {
+  const back: { r: Restore; cols: string[] }[] = []
+  let kept = 0
+  for (const r of restore) {
+    const row = now.get(restoreKey(r))
+    if (!row) continue
+    const cols = Object.keys(r.next).filter(c => c in r.prev && sameVal(row[c], r.next[c]))
+    if (cols.length < Object.keys(r.next).filter(c => c in r.prev).length) kept++
+    if (cols.length) back.push({ r, cols })
+  }
+  return { back, kept }
+}
+export const restoreKey = (r: Pick<Restore, 't' | 'id' | 'child' | 'item'>) => (r.t === 'tp_pack_sizes' ? `${r.t}|${r.child}|${r.item}` : `${r.t}|${r.id}`)
+
+/**
+ * The blocks an undo lifts by itself: a row the import UPDATED that points at a row it
+ * CREATED (Aisha's family given the venue the same import added). Putting the update
+ * back removes the link, so it doesn't block. Counted per (table, created table).
+ */
+export function selfLinks(back: { r: Restore; cols: string[] }[], created: Record<string, Record<string, string>>): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const { r, cols } of back) for (const c of cols) {
+    const on = LINK_TABLE[c]
+    if (!on || !r.next[c] || sameVal(r.prev[c], r.next[c]) || created[on]?.[String(r.next[c])] === undefined) continue
+    const k = `${r.t}|${on}`
+    out.set(k, (out.get(k) ?? 0) + 1)
+  }
+  return out
+}
+
+/** Each row a restore list touches, as it is now. */
+export async function rowsNow(db: SupabaseClient, hqId: string, restore: Restore[]): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>()
+  const byTable = new Map<string, Restore[]>()
+  for (const r of restore) (byTable.get(r.t) ?? byTable.set(r.t, []).get(r.t)!).push(r)
+  for (const [t, list] of byTable) {
+    if (t === 'tp_pack_sizes') {
+      for (const r of list) {
+        const { data } = await db.from(t).select('*').eq('hq_id', hqId).eq('child_id', r.child!).eq('item_id', r.item!).maybeSingle()
+        if (data) out.set(restoreKey(r), data as Record<string, unknown>)
+      }
+      continue
+    }
+    const ids = list.map(r => r.id!)
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data, error } = await db.from(t).select('*').eq('hq_id', hqId).in('id', ids.slice(i, i + 200))
+      if (error) throw new Error(`${t}: ${error.message}`)
+      for (const row of (data ?? []) as Record<string, unknown>[]) out.set(`${t}|${row.id}`, row)
+    }
+  }
+  return out
+}
+
+/** Writes prev (or, to roll a failed undo back, next) into the chosen columns. Returns how many rows failed. */
+export async function writeRestore(db: SupabaseClient, hqId: string, back: { r: Restore; cols: string[] }[], to: 'prev' | 'next'): Promise<number> {
+  let failed = 0
+  await inParallel(back, async ({ r, cols }) => {
+    const patch = Object.fromEntries(cols.map(c => [c, r[to][c] ?? null]))
+    const q = r.t === 'tp_pack_sizes'
+      ? db.from(r.t).update(patch).eq('hq_id', hqId).eq('child_id', r.child!).eq('item_id', r.item!)
+      : db.from(r.t).update(patch).eq('hq_id', hqId).eq('id', r.id!)
+    const { error } = await q
+    if (error) failed++
+  })
+  return failed
+}
+
+/** "3 children and 1 family added, 1 family updated" — from what an import wrote. */
+export function writtenLine(w: Record<string, { created: number; updated: number }> | null | undefined): string | null {
+  if (!w) return null
+  const list = (k: 'created' | 'updated') => Object.entries(w).filter(([, v]) => v[k]).map(([t, v]) => words(t, v[k]))
+  const join = (a: string[]) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] ?? '')
+  const made = list('created'), changed = list('updated')
+  return [made.length ? `${join(made)} added` : '', changed.length ? `${join(changed)} updated` : ''].filter(Boolean).join('; ') || 'nothing written'
+}

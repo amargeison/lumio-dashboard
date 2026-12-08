@@ -54,7 +54,9 @@ const rows = {
   cpd: [{ school_id: 'a', staff_name: 'Ms L' }, { school_id: 'a', staff_name: 'ms l ' }],
 }
 const [a, b, c, d] = evidenceFromRows(rows)
-test('rows: registers count per school, two sessions in a week as one week', () => { assert.equal(a.sessions, 3); assert.equal(a.weeks, 2); assert.equal(a.attendancePct, 67); assert.equal(a.registeredChildren, 2) })
+// School sessions only: the weekend register (session 3, child y present) is a second route, not programme
+// attendance, so a has 2 school sessions in one week, 1 of 2 present, and only x on a school register.
+test('rows: registers count per school, two sessions in a week as one week, weekend registers left out', () => { assert.equal(a.sessions, 2); assert.equal(a.weeks, 1); assert.equal(a.attendancePct, 50); assert.equal(a.registeredChildren, 1) })
 test('rows: a child with no school belongs to no school', () => { assert.equal(a.children, 2); assert.equal(b.children, 0) })
 test('rows: consent counts only an explicit yes', () => assert.equal(a.familyContactPct, 50))
 test('rows: SEND counts when recorded either way', () => assert.equal(a.sendRecordedPct, 50))

@@ -33,7 +33,7 @@ export const IMPACT_IMPORT_FIELDS: Record<ImpactImportCategory, string[]> = {
   volunteers: ['name', 'email', 'phone', 'venue_name', 'inducted', 'induction_date', 'dbs_status', 'first_aid_expiry', 'since', 'notes'],
   families: ['guardian_name', 'guardian2_name', 'email', 'phone', 'emergency_contact', 'consent_data', 'consent_photo', 'opt_in_email', 'opt_in_sms', 'unsubscribed', 'weekend_venue', 'notes'],
   children: ['name', 'date_of_birth', 'year_group', 'school_name', 'programme_term', 'class_name', 'guardian_name', 'guardian_email', 'guardian_phone', 'photo_consent', 'medical_notes', 'send', 'gender', 'fsm', 'pupil_premium', 'fee_status', 'fee_amount', 'pack_size', 'pack_issued', 'paid_item_date', 'paid_item_amount', 'notes'],
-  registers: ['child_name', 'child_date_of_birth', 'session_date', 'present', 'kind', 'school_name', 'venue_name', 'week_number', 'notes'],
+  registers: ['child_name', 'child_date_of_birth', 'session_date', 'present', 'kind', 'school_name', 'venue_name', 'week_number', 'notes', 'day_month'],
   events: ['name', 'event_type', 'event_date', 'target', 'status', 'notes'],
   donations: ['donor_name', 'amount', 'donated_on', 'purpose', 'gift_aid', 'method', 'notes'],
   responses: ['respondent_name', 'child_name', 'respondent', 'areas_helped', 'would_recommend', 'satisfaction', 'comment', 'consent_publish', 'notes'],
@@ -316,7 +316,7 @@ export const IMPACT_IMPORT_SCHEMA: ImportSchema<ImpactImportCategory> = {
     }
     if (category === 'children' && out.photo_consent === undefined) issues.push('Photo consent not recorded — treated as NO photos until confirmed')
     if (category === 'donations' && typeof out.amount !== 'number') issues.push('No amount that can be read — won’t be saved without one')
-    if (category === 'registers' && !out.session_date) issues.push('No session date — won’t be saved without one')
+    if (category === 'registers' && !out.session_date && !out.day_month) issues.push('No session date — won’t be saved without one')
     return issues
   },
   // De-duplication: people by name (+ DOB for children); households by email,
@@ -331,7 +331,7 @@ export const IMPACT_IMPORT_SCHEMA: ImportSchema<ImpactImportCategory> = {
       if (r.phone) return `p:${String(r.phone).replace(/\D/g, '')}`
       return `n:${norm(r[category === 'families' ? 'guardian_name' : 'name'])}`
     }
-    if (category === 'registers') return `${norm(r.child_name)}|${norm(r.child_date_of_birth)}|${norm(r.session_date)}|${norm(r.kind)}`
+    if (category === 'registers') return `${norm(r.child_name)}|${norm(r.child_date_of_birth)}|${norm(r.session_date ?? r.day_month)}|${norm(r.kind)}`
     if (category === 'community') return `${norm(r.child_name)}|${norm(r.date_of_birth)}`
     if (category === 'donations') return JSON.stringify(['donor_name', 'amount', 'donated_on', 'purpose'].map(f => norm(r[f])))
     if (category === 'responses') return JSON.stringify(['respondent_name', 'child_name', 'comment'].map(f => norm(r[f])))
@@ -384,7 +384,7 @@ export const IMPACT_MEANINGS = `What each category means:
 - volunteers: parent volunteers and session helpers (also called TENORs, Court Captains, helpers).
 - families: parents, guardians and carers — one per household, with contact details and consents.
 - children: the children taking part. ONE RECORD PER CHILD — a row naming two children ("Jack & Mia Okafor (twins)") is still mapped as children; it is split later. guardian_name/email/phone are that child's parent or carer.
-- registers: attendance — one row per child per session (child, date, present). A tab of sessions or dates with no child on each row (a timetable, planned numbers) is NOT registers: it is skip — sessions are made from the registers.
+- registers: attendance — one row per child per session (child, date, present). A date written with no year ("03/11") goes in day_month as MM-DD ("11-03"), session_date left out. A tab of sessions or dates with no child on each row (a timetable, planned numbers) is NOT registers: it is skip — sessions are made from the registers.
 - community: families who come to the weekend community sessions and have no school with us — ONE ROW PER CHILD with the guardian's details, preferred venue and first visit date.
 Common headings: gender is also "Sex" or "M/F"; fsm is "Free school meals"; pupil_premium is "PP" or "Pupil Premium"; a volunteer's first_aid_expiry is "First aid"; pack_size is "T-shirt size"; paid_item_date is "Racket paid"; paid_item_amount is "Racket paid amount". Map these columns even when most cells are blank.
 - events: fundraising events (fairs, cake sales, sponsored ball hits, quiz nights).

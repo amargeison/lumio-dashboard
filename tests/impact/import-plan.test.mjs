@@ -14,7 +14,14 @@ const { readTemplateSheet, templateSheets } = await import('../../src/lib/impact
 
 const sheets = await B.fixtureSheets()
 const viaTemplate = async () => B.readRecords(await B.readWorkbook(await B.workbookFile(B.asTemplate(sheets), 'Brackenmoor template.xlsx')))
-const run = (found, existing = emptyExisting(), ctx = B.ctx()) => planImport(cleanForPlan(B.payload(found)), existing, ctx)
+const run0 = (found, existing = emptyExisting(), ctx = B.ctx()) => planImport(cleanForPlan(B.payload(found)), existing, ctx)
+// The fixture has no data consent column, so its new families wait for HQ's tick (10 Dec round):
+// these tests tick them all, as "Import all N families" does.
+const run = (found, existing = emptyExisting(), ctx = B.ctx()) => {
+  // (A copy: the planner updates the matched rows it is given.)
+  const asked = run0(found, structuredClone(existing), ctx).decisions.filter(d => d.kind === 'family')
+  return run0(found, existing, { ...ctx, decisions: { ...ctx.decisions, ...Object.fromEntries(asked.map(d => [d.key, 'import'])) } })
+}
 const counts = p => Object.fromEntries(p.tables.map(t => [t.key, t.counts]))
 const fresh = n => ({ new: n, updated: 0, skipped: 0, review: 0 })
 const kept = n => ({ new: 0, updated: 0, skipped: n, review: 0 })
@@ -257,13 +264,13 @@ const famPlan = (rows, extra = {}, existing = emptyExisting()) => planImport(cle
 const famRows = p => p.ops.filter(o => o.kind === 'insert' && o.table === 'tp_families').map(o => o.row)
 
 test('import consent: with no opt-in column, families come in with email off and are counted for the preview', () => {
-  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', consent_data: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org' }])
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', consent_data: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org', consent_data: 'Yes' }])
   assert.deepEqual(famRows(p).map(r => [r.opt_in_email, r.opt_in_sms]), [[false, false], [false, false]])
   assert.equal(p.noEmailConsent, 2)
 })
 
 test('import consent: an opt-in column is used as given, with where it came from', () => {
-  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', opt_in_email: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org', opt_in_email: 'No', opt_in_sms: 'Yes' }])
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', consent_data: 'Yes', opt_in_email: 'Yes' }, { guardian_name: 'Ravi Shah', email: 'ravi@example.org', consent_data: 'Yes', opt_in_email: 'No', opt_in_sms: 'Yes' }])
   const [d, r] = famRows(p)
   assert.equal(d.opt_in_email, true); assert.equal(d.email_opt_in_source, 'Import: the file’s opt-in column (Families.xlsx)'); assert.ok(d.email_opt_in_at)
   assert.equal(r.opt_in_email, false); assert.equal(r.opt_in_sms, true)
@@ -271,7 +278,7 @@ test('import consent: an opt-in column is used as given, with where it came from
 })
 
 test('import consent: "These families have already opted in" turns email on with the source and date', () => {
-  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org' }], { confirmEmailOptIn: true })
+  const p = famPlan([{ guardian_name: 'Dawn Harper', email: 'dawn@example.org', consent_data: 'Yes' }], { confirmEmailOptIn: true })
   const [d] = famRows(p)
   assert.equal(d.opt_in_email, true)
   assert.equal(d.email_opt_in_source, 'Import: confirmed by HQ (Families.xlsx)')

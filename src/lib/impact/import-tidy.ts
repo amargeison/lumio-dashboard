@@ -5,7 +5,7 @@
 //     children who share a family — flagged so the user can check the split;
 //   • a mixed contacts list is routed by its tags into families, volunteers
 //     and coaches ("parent;volunteer" is both), and an "unsubscribed" tag is
-//     carried so an import never re-opts anyone in;
+//     carried so an import never re-opts anyone in to news (session emails still go);
 //   • each child's guardian details become a household (merged later with the
 //     contacts list by email, then phone, then name);
 //   • a Community row (a family at the weekend sessions, no school) becomes a
@@ -67,7 +67,7 @@ export function routeContacts(contacts: Rec[]): Pick<Found, 'families' | 'volunt
       const fam = cleanRecord(IMPACT_IMPORT_SCHEMA, 'families', { guardian_name: c.name, email: c.email, phone: c.phone, notes, unsubscribed: unsub ? 'yes' : undefined })
       if (fam) {
         carry(fam)
-        if (unsub) issue(fam, 'Marked unsubscribed in the source — kept opted out of comms')
+        if (unsub) issue(fam, 'Marked unsubscribed in the source — no newsletters or promotions (session emails still go)')
         families.push(fam)
       }
     }

@@ -65,7 +65,7 @@ export async function loadHqData(db: SupabaseClient, hqId: string, today = isoTo
   const t = (table: string, cols: string) => db.from(table).select(cols).eq('hq_id', hqId)
 
   const [schools, programmes, campaigns, events, donations, checkins, venues, staffVenues, staff, volunteers, families, children, sessions, attendance, programmeLinks, responses, cpdRows, members, appMessaged] = await Promise.all([
-    rowsOf('schools', t('tp_schools', 'id, name, borough, address, head_name, pe_lead_name, safeguarding_lead, contact_email, contact_phone, funding_source, status, notes').order('name')),
+    rowsOf('schools', t('tp_schools', 'id, name, borough, address, postcode, head_name, pe_lead_name, safeguarding_lead, contact_email, contact_phone, funding_source, status, notes').order('name')),
     rowsOf('programmes', t('tp_programmes', 'id, school_id, term_label, year_groups, current_week, status, cost_pence')),
     rowsOf('campaigns', t('tp_fundraising_campaigns', 'id, school_id, target_pence, status, match_partner, match_note, public_slug')),
     rowsOf('events', t('tp_fundraising_events', 'id, campaign_id, name, event_type, event_date, status, target_pence').order('event_date')),

@@ -233,7 +233,7 @@ export function TenorsTab() {
                 <div style={{ fontSize: 12.5, fontWeight: 800, color: TP_DARK }}>{v.venue}</div>
                 <Pill tone={v.ready ? 'green' : 'red'}>{v.ready ? 'READY' : 'AT RISK'}</Pill>
               </div>
-              <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 4 }}>{v.tenors} {brand.volunteers} (min {v.min}){v.note ? ` — ${v.note}` : ''}</div>
+              <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 4 }}>{v.tenors} {v.tenors === 1 ? brand.volunteer : brand.volunteers} (min {v.min}){v.note ? ` — ${v.note}` : ''}</div>
             </div>
           ))}
         </div>

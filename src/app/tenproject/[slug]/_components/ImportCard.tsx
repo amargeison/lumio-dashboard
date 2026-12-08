@@ -13,7 +13,11 @@
 //     guardians) and de-duplicated (import-tidy)
 //   → "What will happen" (/api/impact/import/plan, review): per table, new /
 //     updated / skipped / needs review, with the first rows of each and what each
-//     matched. Nothing is written.
+//     matched. Nothing is written. "Needs your decision" lists what the plan won't
+//     guess (a close venue, school or child name; a new family with no data consent,
+//     left out until ticked); each answer goes back with the next check and the import.
+//   A coach's grid register (names down the side, dates across) is read here with no
+//   AI (import-read, readGridRegister).
 //   → "Import N records" (plan, commit): written as one import that Settings →
 //     Data → Import history can undo.
 // Limits: 10 MB and 5,000 rows per file. Only the org's HQ (or a Lumio admin
@@ -34,7 +38,7 @@ import { downloadTemplate } from '@/lib/impact/import-template'
 import { splitTabs, applyPlans } from '@/lib/impact/import-read'
 import { readPackColumns } from '@/lib/impact/packs'
 import DriveButton from './DriveButton'
-import { recordLabel, MAX_IMPORT_ROWS, MAX_IMPORT_BYTES, type PlanTable, type Action } from '@/lib/impact/import-plan'
+import { recordLabel, MAX_IMPORT_ROWS, MAX_IMPORT_BYTES, type PlanTable, type Action, type Decision } from '@/lib/impact/import-plan'
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods,.docx,.pdf,.png,.jpg,.jpeg,.webp'
 const MAX_CHUNKS = 40
@@ -72,7 +76,7 @@ const ACTION_TONE: Record<Action, string> = { new: '#187A3C', updated: '#1F5FA8'
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`
 const n = (x: number) => x.toLocaleString('en-GB')
 
-type Review = { tables: PlanTable[]; writes: number; records: number; key: string; noEmailConsent?: number }
+type Review = { tables: PlanTable[]; writes: number; records: number; key: string; noEmailConsent?: number; decisions?: Decision[] }
 
 export default function ImportCard() {
   const { org, packs, reload } = useImpact()
@@ -84,6 +88,8 @@ export default function ImportCard() {
   // "These families have already opted in to email (I can show this)": sets it on, with the source and date.
   const [confirmEmail, setConfirmEmail] = useState(false)
   const [skip, setSkip] = useState<Set<Rec>>(new Set())
+  // HQ's answers to the plan's decisions, by key (anything unanswered uses the plan's suggestion).
+  const [decisions, setDecisions] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState<string[]>([])
   const [aiUsed, setAiUsed] = useState(false)
   const [review, setReview] = useState<Review | null>(null)
@@ -99,8 +105,9 @@ export default function ImportCard() {
       const raw = await readWorkbook(f)
       if (!raw.length) throw new Error(`${f.name} looks empty — there’s nothing on any tab.`)
       // Template tabs map themselves (their Notes and example rows dropped); only the rest go to the AI.
-      const { plans, sheets, forAi, rows } = splitTabs(raw)
-      log('read file', { file: f.name, tabs: sheets.length, templateTabs: plans.length, aiTabs: forAi.length, rows })
+      const { plans, sheets, forAi, rows, grids } = splitTabs(raw)
+      log('read file', { file: f.name, tabs: sheets.length, templateTabs: plans.length, aiTabs: forAi.length, rows, gridEntries: grids.length })
+      into.registers.push(...grids)
       if (rows > MAX_IMPORT_ROWS) throw new Error(`${f.name} has ${n(rows)} rows. One import takes up to ${n(MAX_IMPORT_ROWS)} — split it into smaller files.`)
       for (let i = 0; i < forAi.length; i += 8) {
         usedAi.v = true
@@ -134,10 +141,10 @@ export default function ImportCard() {
   const chosen = (f: Found = found, p = pick, s = skip) =>
     Object.fromEntries(IMPACT_SAVE_ORDER.map(c => [c, p[c] === false ? [] : f[c].filter(r => !s.has(r)).map(r => { const { _review: _r, ...rest } = r; void _r; return rest })]))
 
-  async function check(f: Found = found, p = pick, s = skip) {
+  async function check(f: Found = found, p = pick, s = skip, d = decisions, ai = aiUsed) {
     setPhase('checking'); setError(null); setProgress('Checking against what’s already in Lumio…')
     try {
-      const r = await postJson('/api/impact/import/plan', { mode: 'review', fileName, records: chosen(f, p, s) }) as unknown as Review
+      const r = await postJson('/api/impact/import/plan', { mode: 'review', fileName, records: chosen(f, p, s), decisions: d, aiRead: ai }) as unknown as Review
       log('reviewed', { writes: r.writes, records: r.records })
       setReview(r); setStale(false); setPhase('review')
     } catch (e) {
@@ -168,8 +175,8 @@ export default function ImportCard() {
       if (!total) throw new Error(`Nothing that could be imported was found in ${f.name}. Check it has a heading row, or start from the template.`)
       if (total > MAX_IMPORT_ROWS) throw new Error(`${f.name} holds ${n(total)} records. One import takes up to ${n(MAX_IMPORT_ROWS)} — split it into smaller files.`)
       const p = Object.fromEntries(IMPACT_SAVE_ORDER.map(c => [c, true]))
-      setFound(all); setNotes(skipped.slice(0, 8)); setAiUsed(usedAi.v); setPick(p); setSkip(new Set())
-      await check(all, p, new Set())
+      setFound(all); setNotes(skipped.slice(0, 8)); setAiUsed(usedAi.v); setPick(p); setSkip(new Set()); setDecisions({})
+      await check(all, p, new Set(), {}, usedAi.v)
     } catch (e) {
       log('read failed', { file: f.name, error: e instanceof Error ? e.message : String(e) })
       setError(e instanceof Error ? e.message : `${f.name} couldn’t be read.`); setPhase('idle')
@@ -180,7 +187,7 @@ export default function ImportCard() {
     if (!review) return
     setPhase('saving'); setError(null); setProgress(`Importing ${n(review.writes)} records…`)
     try {
-      const r = await postJson('/api/impact/import/plan', { mode: 'commit', fileName, key: review.key, records: chosen(), confirmEmailOptIn: confirmEmail }) as unknown as Review
+      const r = await postJson('/api/impact/import/plan', { mode: 'commit', fileName, key: review.key, records: chosen(), confirmEmailOptIn: confirmEmail, decisions, aiRead: aiUsed }) as unknown as Review
       log('imported', { writes: r.writes })
       setDone(r); setPhase('done')
       window.dispatchEvent(new Event('impact-import-changed'))
@@ -194,7 +201,11 @@ export default function ImportCard() {
     } finally { setProgress('') }
   }
 
-  const reset = () => { setPhase('idle'); setFound(emptyFound()); setReview(null); setDone(null); setError(null) }
+  const reset = () => { setPhase('idle'); setFound(emptyFound()); setReview(null); setDone(null); setError(null); setDecisions({}) }
+  const answer = (key: string, value: string) => { setDecisions(d => ({ ...d, [key]: value })); setStale(true) }
+  const valueOf = (d: Decision) => decisions[d.key] ?? d.value
+  const families = (review?.decisions ?? []).filter(d => d.kind === 'family')
+  const KIND: Record<Decision['kind'], string> = { venue: 'Venue', school: 'School', child: 'Register name', family: 'Family' }
   const flagged = IMPACT_SAVE_ORDER.flatMap(c => found[c].filter(r => Array.isArray(r._review) && (r._review as string[]).length).map(r => ({ c, r })))
   const btn = (primary: boolean, on = true) => ({ background: primary ? (on ? TP_RED : '#D9D3CC') : '#fff', color: primary ? '#fff' : TP_DARK, border: primary ? 'none' : '1px solid #E7E2DC', borderRadius: 9, padding: '9px 15px', fontSize: 12, fontWeight: 800, cursor: on ? 'pointer' : 'default', display: 'inline-flex', alignItems: 'center', gap: 6 } as const)
   const busy = phase === 'reading' || phase === 'checking' || phase === 'saving'
@@ -303,6 +314,39 @@ export default function ImportCard() {
                 <input type="checkbox" checked={confirmEmail} disabled={phase === 'saving'} onChange={e => setConfirmEmail(e.target.checked)} style={{ marginTop: 2 }} />
                 <span>These families have already opted in to email (I can show this). <span style={{ color: '#6B6560' }}>Recorded with your file’s name and today’s date.</span></span>
               </label>
+            </div>
+          )}
+
+          {!!review.decisions?.length && (
+            <div style={{ border: '1px solid #E8CD9A', background: '#FCF8EE', borderRadius: 11, padding: '10px 12px' }}>
+              <div style={{ fontSize: 12, fontWeight: 900, color: '#9A6A0B', marginBottom: 4 }}>
+                <AlertTriangle size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 5 }} />Needs your decision ({n(review.decisions.length)})
+              </div>
+              <div style={{ fontSize: 10.5, color: '#6B5A2E', marginBottom: 8 }}>Lumio won’t guess these. Each is set to the safest choice; change any, then “Update what will happen”.</div>
+              {families.length > 1 && (
+                <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                  <button disabled={phase === 'saving'} onClick={() => { setDecisions(d => ({ ...d, ...Object.fromEntries(families.map(f => [f.key, 'import'])) })); setStale(true) }} style={{ ...btn(false), padding: '5px 10px', fontSize: 11 }}>Import all {n(families.length)} families</button>
+                  <button disabled={phase === 'saving'} onClick={() => { setDecisions(d => ({ ...d, ...Object.fromEntries(families.map(f => [f.key, 'skip'])) })); setStale(true) }} style={{ ...btn(false), padding: '5px 10px', fontSize: 11 }}>Leave them all out</button>
+                </div>
+              )}
+              <div style={{ display: 'grid', gap: 6, maxHeight: 320, overflowY: 'auto' }}>
+                {review.decisions.map(d => (
+                  <div key={d.key} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: '#fff', borderRadius: 8, padding: '7px 9px' }}>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 800, color: TP_DARK }}>{d.name} <span style={{ fontWeight: 600, color: '#8A847E' }}>· {KIND[d.kind]}</span></div>
+                      <div style={{ fontSize: 10.5, color: '#6B5A2E' }}>{d.why}</div>
+                    </div>
+                    {d.kind === 'family'
+                      ? <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 11.5, color: TP_DARK, cursor: 'pointer' }}>
+                          <input type="checkbox" checked={valueOf(d) === 'import'} disabled={phase === 'saving'} onChange={e => answer(d.key, e.target.checked ? 'import' : 'skip')} />
+                          Import this family and their children
+                        </label>
+                      : <select aria-label={`Match for ${d.name}`} value={valueOf(d)} disabled={phase === 'saving'} onChange={e => answer(d.key, e.target.value)} style={{ fontSize: 11.5, padding: '5px 7px', borderRadius: 7, border: '1px solid #E7E2DC', maxWidth: 320 }}>
+                          {d.options.map(o => <option key={o.value} value={o.value}>{o.value === d.suggested ? `${o.label} (suggested)` : o.label}</option>)}
+                        </select>}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 

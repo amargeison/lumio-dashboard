@@ -214,10 +214,17 @@ export function registerOwner(rows: Pick<ReadinessRows, 'programmes' | 'children
   }
 }
 
-/** Attendance % per session, oldest first. A session with no register has no rate, so it's left out rather than read as 0%. */
-export function attendanceBySession(rows: ReadinessRows, schoolId: string): { date: string; pct: number }[] {
+/** A school's own registers: its school (curriculum) sessions. A weekend register belongs to a child's
+ *  school through registerOwner, for conversion, but isn't the school programme's attendance. */
+export function schoolMarks<A extends { session_id: string; child_id: string }>(rows: Pick<ReadinessRows, 'programmes' | 'children' | 'sessions'>, marks: A[], schoolId: string): A[] {
   const ownerOf = registerOwner(rows)
-  return sessionRates(rows.sessions ?? [], (rows.attendance ?? []).filter(a => ownerOf(a) === schoolId))
+  const weekend = new Set((rows.sessions ?? []).filter(s => s.kind === 'weekend').map(s => s.id))
+  return marks.filter(a => !weekend.has(a.session_id) && ownerOf(a) === schoolId)
+}
+
+/** School-session attendance % per session, oldest first. A session with no register has no rate, so it's left out rather than read as 0%. */
+export function attendanceBySession(rows: ReadinessRows, schoolId: string): { date: string; pct: number }[] {
+  return sessionRates(rows.sessions ?? [], schoolMarks(rows, rows.attendance ?? [], schoolId))
 }
 
 export function sessionRates(sessions: NonNullable<ReadinessRows['sessions']>, marks: NonNullable<ReadinessRows['attendance']>): { date: string; pct: number }[] {
@@ -240,8 +247,12 @@ export function evidenceFromRows(rows: ReadinessRows): SchoolEvidence[] {
   return rows.schools.map(school => {
     const progs = rows.programmes.filter(p => p.school_id === school.id)
     const kids = children.filter(c => c.school_id === school.id)
-    const marks = attendance.filter(a => ownerOf(a) === school.id)
-    const held = Array.from(new Set(marks.map(a => a.session_id))).map(id => sessionById.get(id)).filter((s): s is NonNullable<typeof s> => !!s)
+    // Programme figures (registers, weeks, attendance) come from school sessions only; weekend sessions the
+    // school's children went to count as a second route (weekendSessions), not as programme attendance.
+    const owned = attendance.filter(a => ownerOf(a) === school.id)
+    const marks = schoolMarks(rows, owned, school.id)
+    const sessionsOf = (m: typeof owned) => Array.from(new Set(m.map(a => a.session_id))).map(id => sessionById.get(id)).filter((s): s is NonNullable<typeof s> => !!s)
+    const held = sessionsOf(marks)
     const campaigns = rows.campaigns.filter(c => c.school_id === school.id)
     const raised = rows.donations.filter(d => campaigns.some(c => c.id === d.campaign_id)).reduce((n, d) => n + d.amount_pence, 0)
     const target = campaigns.reduce((n, c) => n + c.target_pence, 0)
@@ -283,7 +294,7 @@ export function evidenceFromRows(rows: ReadinessRows): SchoolEvidence[] {
         const mine = new Set(linked.map(c => c.family_id))
         return new Set((rows.attendance ?? []).filter(a => a.present && weekend.has(a.session_id)).map(a => familyOf.get(a.child_id)).filter(f => f && mine.has(f))).size
       })(),
-      weekendSessions: held.filter(s => s.kind === 'weekend').length,
+      weekendSessions: sessionsOf(owned).filter(s => s.kind === 'weekend').length,
       venueLinked: (rows.programmeLinks ?? []).some(l => !!l.venue_id && progs.some(p => p.id === l.id)),
       events: rows.events.filter(ev => campaigns.some(c => c.id === ev.campaign_id)).length,
       cpdRecords: cpd.length,
