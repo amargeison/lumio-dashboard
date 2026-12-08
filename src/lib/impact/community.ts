@@ -108,6 +108,10 @@ export interface CommunityFamily {
   weekend_too?: boolean
   /** Signed up through the /join page (a form or QR sign-up, tp_community_signups). */
   joined_via_form?: boolean
+  /** Erased on request (GDPR): never counted as signed up, never chased. */
+  erased?: boolean
+  /** Live: this family's school children signed up but not yet at a weekend session (readiness.weekendChase). */
+  not_yet_attended?: string[]
 }
 /** One family at one weekend session (any child present). */
 export interface Visit { familyId: string; date: string; venueId: string | null }
@@ -124,11 +128,18 @@ export function visitsBy(visits: Visit[]): Map<string, string[]> {
 export const saidWeekends = (f: CommunityFamily) => !!f.weekend_too && (f.hasSchoolChild || f.source === 'school' || f.source === 'both')
 
 /** Signed up for weekend sessions (readiness.weekendFamilies, per family): a weekend venue, the /join page, or "weekends too". */
-export const signedUpForWeekends = (f: Pick<CommunityFamily, 'community_venue_id' | 'weekend_too' | 'joined_via_form'>) =>
-  !!f.community_venue_id || !!f.weekend_too || !!f.joined_via_form
+export const signedUpForWeekends = (f: Pick<CommunityFamily, 'community_venue_id' | 'weekend_too' | 'joined_via_form' | 'erased'>) =>
+  !f.erased && (!!f.community_venue_id || !!f.weekend_too || !!f.joined_via_form)
 
-/** Signed up for weekends with no weekend visit yet: the families to chase. */
-export const signedUpNotAttended = (f: CommunityFamily, dates: string[] | undefined) => signedUpForWeekends(f) && !dates?.length
+/** The families to chase, child by child to match the gap figures: the family's school children who are signed up
+ *  but haven't been to a weekend session (not_yet_attended, live). So a family shows when one child came and a
+ *  brother or sister hasn't. Without that list (the demo): signed up, with no weekend visit at all. Never an erased family. */
+export const notYetAttended = (f: CommunityFamily, dates: string[] | undefined): string[] | null => {
+  if (f.erased) return null
+  if (f.not_yet_attended) return f.not_yet_attended.length ? f.not_yet_attended : null
+  return signedUpForWeekends(f) && !dates?.length ? [] : null
+}
+export const signedUpNotAttended = (f: CommunityFamily, dates: string[] | undefined) => notYetAttended(f, dates) !== null
 
 /** In Community: signed up for it, given a weekend venue, or been to a weekend session. */
 export const inCommunity = (f: CommunityFamily, dates: string[] | undefined) =>
