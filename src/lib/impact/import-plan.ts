@@ -145,7 +145,7 @@ const colLabel = (c: string) => COL_LABEL[c] ?? c.replace(/_/g, ' ')
 /** How a record is named on screen. */
 export function recordLabel(c: string, r: Rec): string {
   if (c === 'programmes') return `${r.school_name ?? ''} · ${r.term_label ?? 'Programme'}`
-  if (c === 'registers') return `${r.child_name} · ${r.session_date ?? 'no date'}`
+  if (c === 'registers') return `${r.child_name} · ${r.session_date ?? (r.day_month ? (r.day_month as string).split('-').reverse().join('/') : 'no date')}`
   if (c === 'donations') return `${r.donor_name ?? 'Anonymous'} · ${typeof r.amount === 'number' ? `£${r.amount}` : 'no amount'}`
   const f = (IMPACT_IMPORT_SCHEMA.labelField as Record<string, string>)[c]
   return String(r[f] ?? '(no name)')
