@@ -264,7 +264,7 @@ export default function HQView({ section, onSectionChange }: {
         <div style={{ display: 'grid', gap: 16, alignContent: 'start' }}>
           {/* Conversion funnel */}
           <Card>
-            <SectionTitle sub="School → weekend — the metric that matters (per school in the full build)">
+            <SectionTitle sub={ctx.mode === 'live' ? 'School → weekend, all schools: signed up for weekends, and attended a weekend session (per school on Insights)' : 'School → weekend — the metric that matters (per school in the full build)'}>
               <TrendingUp size={15} style={{ verticalAlign: '-2px', marginRight: 6 }} />Conversion funnel
             </SectionTitle>
             {ctx.mode === 'live' && ctx.insights && !ctx.insights.conversion.need ? (
