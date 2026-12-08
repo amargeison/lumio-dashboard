@@ -71,7 +71,7 @@ export const IMPACT_LIVE_EMPTY_CONTEXT: ImpactPortalContext = {
 
 // ─── Supabase rows → the views' dataset ─────────────────────────────────────
 export interface LiveRows {
-  schools: { id: string; name: string; borough: string | null; address: string | null; head_name: string | null; pe_lead_name: string | null; safeguarding_lead: string | null; contact_email: string | null; contact_phone: string | null; funding_source: string | null; status: string; notes: string | null }[]
+  schools: { id: string; name: string; borough: string | null; address: string | null; postcode?: string | null; head_name: string | null; pe_lead_name: string | null; safeguarding_lead: string | null; contact_email: string | null; contact_phone: string | null; funding_source: string | null; status: string; notes: string | null }[]
   programmes: { id: string; school_id: string; term_label: string; year_groups: string | null; current_week: number | null; status: string; cost_pence: number | null }[]
   campaigns: { id: string; school_id: string | null; target_pence: number; status: string; match_partner: string | null; match_note: string | null; public_slug: string | null }[]
   events: { id: string; campaign_id: string; name: string; event_type: string; event_date: string | null; status: string; target_pence: number | null }[]
@@ -160,6 +160,7 @@ export function mapLiveRows(rows: LiveRows, today = isoToday(), termDates?: unkn
       safeguardingLead: s.safeguarding_lead ?? '—',
       funding: s.funding_source ?? '—',
       address: s.address ?? '',
+      postcode: s.postcode ?? '',
       cohorts: rows.programmes.filter(p => p.school_id === s.id).map(p => ({
         name: `${p.term_label}${p.year_groups ? ` · ${p.year_groups}` : ''}`,
         children: (rows.children ?? []).filter(k => k.programme_id === p.id).length,

@@ -142,19 +142,19 @@ export function demographics(rows: InsightRows): LiveInsights['demographics'] {
   }
 }
 
-/** Per school: children present in curriculum time whose family was present at a weekend session. */
+/** Per school: of the children present in curriculum time, those marked present on a weekend register
+ *  themselves (the FAQ's definition). A family with a weekend venue, or a brother or sister who came,
+ *  doesn't make a child converted. */
 export function weekendConversion(rows: InsightRows): LiveInsights['conversion'] {
   const sessions = rows.sessions ?? [], marks = (rows.attendance ?? []).filter(a => a.present)
   if (!sessions.some(s => s.kind === 'weekend')) return { need: 'weekend sessions', rows: [] }
   const kindOf = new Map(sessions.map(s => [s.id, s.kind]))
-  const familyOf = new Map((rows.children ?? []).map(c => [c.id, c.family_id ?? c.id]))
-  const family = (childId: string) => familyOf.get(childId) ?? childId
-  const weekendFamilies = new Set(marks.filter(a => kindOf.get(a.session_id) === 'weekend').map(a => family(a.child_id)))
+  const weekendChildren = new Set(marks.filter(a => kindOf.get(a.session_id) === 'weekend').map(a => a.child_id))
   const ownerOf = registerOwner(rows)
   const curriculum = marks.filter(a => kindOf.get(a.session_id) === 'school')
   const out = rows.schools.map((s): ConversionRow => {
     const reached = [...new Set(curriculum.filter(a => ownerOf(a) === s.id).map(a => a.child_id))]
-    const converted = reached.filter(id => weekendFamilies.has(family(id))).length
+    const converted = reached.filter(id => weekendChildren.has(id)).length
     return { school: s.name, reached: reached.length, converted, pct: pct(converted, reached.length) ?? 0 }
   }).filter(r => r.reached > 0).sort((a, b) => b.pct - a.pct || a.school.localeCompare(b.school))
   return { need: null, rows: out }

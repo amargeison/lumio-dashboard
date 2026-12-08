@@ -19,6 +19,12 @@ import { formatDayTime, nextSessionDates, recentSessionDates, ukToday } from '@/
 const STATUS_PILL: Record<string, { tone: 'green' | 'amber' | 'grey'; label: string }> = {
   running: { tone: 'green', label: 'RUNNING' }, coming_soon: { tone: 'amber', label: 'COMING SOON' }, paused: { tone: 'grey', label: 'PAUSED' },
 }
+/** "3" → "3 courts", "1" → "1 court"; anything worded ("2 tennis courts", "Sports hall") as written; blank or "—" → null. */
+const courtsLabel = (c: string | null | undefined) => {
+  const t = (c ?? '').trim()
+  if (!t || t === '—') return null
+  return /^\d+$/.test(t) ? `${t} ${t === '1' ? 'court' : 'courts'}` : t
+}
 const shortDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 /** A venue's "no session" dates (live). */
@@ -90,8 +96,8 @@ export default function VenuesTab({ initialId }: { initialId?: string }) {
                 {d?.inclusive && <span style={{ marginLeft: 8 }}><Pill tone="green">INCLUSIVE SESSIONS</Pill></span>}
                 {selected.external && <span style={{ marginLeft: 8 }}><Pill tone="grey">LINKED VENUE</Pill></span>}
               </div>
-              <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 5 }}>{d?.address} · {d?.postcode}</div>
-              <div style={{ color: '#C9C4BE', fontSize: 12, marginTop: 4 }}>{d?.courts} · {d?.surface}</div>
+              <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 5 }}>{[d?.address, d?.postcode].filter(x => x && x !== '—').join(' · ')}</div>
+              <div style={{ color: '#C9C4BE', fontSize: 12, marginTop: 4 }}>{[courtsLabel(d?.courts), d?.surface].filter(x => x && x !== '—').join(' · ')}</div>
             </div>
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
               {([
@@ -220,7 +226,7 @@ export default function VenuesTab({ initialId }: { initialId?: string }) {
                 </div>
                 <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 4 }}>{[formatDayTime(v.day, v.time), d?.postcode, live ? (v.coaches?.length ? v.coaches.join(', ') : 'no coach yet') : `lead: ${d?.leadCoach}`].filter(Boolean).join(' · ')}</div>
                 <div style={{ fontSize: 12, color: '#5B554F', marginTop: 8, background: '#F7F5F2', borderRadius: 9, padding: '8px 11px' }}>
-                  {[d?.courts, vols ? `${v.tenors} ${brand.volunteers}` : null, `${d?.familiesRegistered ?? 0} ${d?.familiesRegistered === 1 ? 'family' : 'families'} registered`].filter(x => x && x !== '—').join(' · ')}
+                  {[courtsLabel(d?.courts), vols ? `${v.tenors} ${v.tenors === 1 ? brand.volunteer : brand.volunteers}` : null, `${d?.familiesRegistered ?? 0} ${d?.familiesRegistered === 1 ? 'family' : 'families'} registered`].filter(x => x && x !== '—').join(' · ')}
                 </div>
                 <div style={{ display: 'flex', gap: 16, marginTop: 10, borderTop: '1px solid #F0EBE5', paddingTop: 10, alignItems: 'center' }}>
                   <div>

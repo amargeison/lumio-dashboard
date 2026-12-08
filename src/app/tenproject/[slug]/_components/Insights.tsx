@@ -204,7 +204,7 @@ function LiveInsightsBody({ insights: L, volunteerLabel, volunteersOn = true }: 
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
       <Card>
-        <SectionTitle sub="Children reached in curriculum time whose family came to a weekend session">School → weekend conversion</SectionTitle>
+        <SectionTitle sub="Children reached in curriculum time who were marked present on a weekend register">School → weekend conversion</SectionTitle>
         {L.conversion.need ? <Note text={needNote(L.conversion.need)} />
           : L.conversion.rows.length === 0 ? <Note text={needNote('school registers')} />
           : <div style={{ display: 'grid', gap: 7 }}>{L.conversion.rows.map(r => <BarRow key={r.school} label={`${r.school} (${r.converted}/${r.reached})`} pct={r.pct} width={170} />)}</div>}
@@ -416,7 +416,7 @@ export default function Insights() {
           </div>
         </Card>
         <Card>
-          <SectionTitle sub="Of the children reached at each school, the share whose families now attend weekends">School → weekend conversion</SectionTitle>
+          <SectionTitle sub="Of the children reached at each school, the share who have since come to a weekend session">School → weekend conversion</SectionTitle>
           <div style={{ display: 'grid', gap: 12 }}>
             {I.conversionBySchool.map(s => (
               <div key={s.school}>

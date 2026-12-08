@@ -41,7 +41,9 @@ const SAY: Record<string, string> = {
   paid_item_amount: 'Pounds', first_visit: 'Date of their first weekend session — recorded as attended',
   opt_in_email: 'Yes only if the family opted in to news by email. Blank or No: no newsletters (session emails still go)',
   opt_in_sms: 'Yes only if the family opted in to news by text',
-  consent_data: 'Agreed to their data being held', child_date_of_birth: 'Only needed when two children share a name',
+  consent_data: 'Agreed to their data being held. A new family with No or blank here is left out unless you tick it when you import',
+  unsubscribed: 'Yes if they unsubscribed from news (as in Mailchimp): no newsletters or promotions. Session and cancellation emails still go',
+  child_date_of_birth: 'Only needed when two children share a name',
   tags: 'parent / volunteer / coach', kind: 'school or weekend',
   weekend_venue: 'The weekend venue they come to, exactly as on the Venues tab',
 }

@@ -54,7 +54,11 @@ export default function SchoolsTab({ initialId, initialStatus }: { initialId?: s
                 <School size={17} style={{ verticalAlign: '-2px', marginRight: 8, color: TP_RED }} />{selected.name} <Pill tone={STATUS_TONE[selected.status]}>{selected.status.toUpperCase()}</Pill>
               </div>
               <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 5 }}>
-                {d?.address} · {selected.borough} · {selected.note}
+                {[
+                  // The postcode after the address, unless the address already ends with it.
+                  [d?.address, d?.postcode && !(d.address ?? '').replace(/\s+/g, '').toUpperCase().includes(d.postcode.replace(/\s+/g, '').toUpperCase()) ? d.postcode : ''].filter(Boolean).join(', '),
+                  selected.borough, selected.note,
+                ].filter(Boolean).join(' · ')}
               </div>
               <div style={{ color: '#C9C4BE', fontSize: 12, marginTop: 6 }}>
                 <ShieldCheck size={12} style={{ verticalAlign: '-1px', marginRight: 5, color: TP_RED }} />Safeguarding lead: {d?.safeguardingLead} · Funding: {d?.funding}
@@ -131,11 +135,16 @@ export default function SchoolsTab({ initialId, initialStatus }: { initialId?: s
             {d && d.attendanceTrend.length > 0 && (
               <div style={{ marginTop: 14 }}>
                 <div style={{ fontSize: 11, fontWeight: 900, color: TP_DARK, letterSpacing: 0.5, marginBottom: 7 }}>
-                  <TrendingUp size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />{d.sessionTips ? 'Attendance by session' : 'ATTENDANCE BY WEEK (%)'}
+                  <TrendingUp size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />{d.sessionTips ? 'SCHOOL SESSION ATTENDANCE' : 'ATTENDANCE BY WEEK (%)'}
                 </div>
+                {d.sessionTips && (
+                  <div style={{ fontSize: 10.5, color: '#8A847E', marginTop: -4, marginBottom: 6 }}>
+                    One bar per school session: the share of children on that register marked present (hover for the date). Weekend sessions aren’t included.
+                  </div>
+                )}
                 {d.sessionTips ? (
                   <div style={{ position: 'relative', paddingTop: 13 }}>
-                    <div style={{ position: 'absolute', top: 0, right: 0, fontSize: 9, fontWeight: 700, lineHeight: '12px', color: '#8A847E' }}>100%</div>
+                    <div style={{ position: 'absolute', top: 0, right: 0, fontSize: 9, fontWeight: 700, lineHeight: '12px', color: '#8A847E' }}>100% line</div>
                     <div style={{ position: 'absolute', top: 13, left: 0, right: 0, borderTop: '1px solid #E7E2DC' }} />
                     <div style={{ display: 'flex', gap: 4, height: 64 }}>
                       {d.attendanceTrend.map((v, i) => (

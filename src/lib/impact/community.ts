@@ -131,11 +131,19 @@ export function sourceOf(f: CommunityFamily, dates: string[] | undefined): Commu
   return 'community'
 }
 
+/** When the family joined Community: their first weekend visit or their sign-up, whichever came first;
+ *  when the record was made only if there's neither. An imported family's sign-up and created dates are the
+ *  day of the import, so a family who first came on 10 Oct and was imported in December joined on 10 Oct. */
+export function joinedOn(f: CommunityFamily, dates: string[] | undefined): string | null {
+  const seen = [dates?.[0], f.signed_up_at?.slice(0, 10)].filter((d): d is string => !!d).sort()
+  return seen[0] ?? f.created_at?.slice(0, 10) ?? null
+}
+
 export function statusOf(f: CommunityFamily, dates: string[] | undefined, today: string): CommunityStatus {
   if (f.lapsed_at) return 'lapsed'
   const last = dates?.[dates.length - 1]
   if (last && days(last, today) > LAPSE_DAYS) return 'lapsed'
-  const joined = f.signed_up_at ?? dates?.[0] ?? f.created_at ?? null
+  const joined = joinedOn(f, dates)
   if (!last || (joined && days(joined.slice(0, 10), today) <= NEW_DAYS)) return 'new'
   return 'active'
 }
@@ -159,7 +167,7 @@ export function communityTiles(families: CommunityFamily[], visits: Visit[], ter
   return {
     signedUp: fam.length,
     activeThisTerm: fam.filter(f => (by.get(f.id) ?? []).some(inTerm)).length,
-    newThisMonth: fam.filter(f => (f.signed_up_at ?? by.get(f.id)?.[0] ?? '').slice(0, 7) === month).length,
+    newThisMonth: fam.filter(f => (joinedOn(f, by.get(f.id)) ?? '').slice(0, 7) === month).length,
     visitsThisTerm: [...by.values()].reduce((n, d) => n + d.filter(inTerm).length, 0),
     lapsed: fam.filter(f => statusOf(f, by.get(f.id), today) === 'lapsed').length,
     // A school family whose FIRST weekend visit was this term.

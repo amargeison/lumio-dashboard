@@ -858,6 +858,8 @@ export interface TpSchoolDetail {
   safeguardingLead: string
   funding: string
   address: string
+  /** Live only (the demo's addresses carry their own). */
+  postcode?: string
   cohorts: { name: string; children: number; coach: string; week: number; label?: string }[] // label: live only
   attendanceTrend: number[]     // % per week so far (live: per session)
   sessionTips?: string[]        // live only: one tooltip per bar, e.g. "12 Oct · 100%"

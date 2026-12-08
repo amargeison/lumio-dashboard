@@ -308,7 +308,7 @@ export default function HQView({ section, onSectionChange }: {
               <button key={v.id} onClick={() => goTo('venues', v.id)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F7F5F2', border: 'none', borderRadius: 10, padding: '10px 12px', cursor: 'pointer', textAlign: 'left', width: '100%', fontFamily: 'inherit' }}>
                 <div>
                   <div style={{ fontSize: 13, fontWeight: 700, color: TP_DARK }}>{v.name} {v.external && <Pill tone="grey">LINKED VENUE</Pill>} <span style={{ color: TP_RED, fontWeight: 900, fontSize: 11 }}>→</span></div>
-                  <div style={{ fontSize: 11.5, color: '#6B6560' }}>{[formatDayTime(v.day, v.time), moduleOn(ctx.org?.settings, 'tenors') || ctx.mode !== 'live' ? `${v.tenors} ${brand.volunteers}` : null, ctx.mode === 'live' && v.status && v.status !== 'running' ? (v.status === 'paused' ? 'paused' : 'coming soon') : null].filter(Boolean).join(' · ')}</div>
+                  <div style={{ fontSize: 11.5, color: '#6B6560' }}>{[formatDayTime(v.day, v.time), moduleOn(ctx.org?.settings, 'tenors') || ctx.mode !== 'live' ? `${v.tenors} ${v.tenors === 1 ? brand.volunteer : brand.volunteers}` : null, ctx.mode === 'live' && v.status && v.status !== 'running' ? (v.status === 'paused' ? 'paused' : 'coming soon') : null].filter(Boolean).join(' · ')}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: 17, fontWeight: 900, color: TP_RED }}>{v.lastCount}</div>
