@@ -69,8 +69,13 @@ test('1. "Wendreda Park" (Sunday 10:30) is offered as Wendreda Park Courts, neve
   assert.equal(d.kind, 'venue'); assert.equal(d.suggested, 'v-courts'); assert.equal(d.value, 'v-courts')
   assert.ok(d.options.some(o => o.value === 'new'), 'adding it is offered')
   assert.match(d.why, /Closest: Wendreda Park Courts \(same day \(Sunday\), same time \(10:30\)\)/)
-  // The venue row is in needs review; Aisha and Hannah link to the existing courts.
-  assert.equal(p.tables.find(t => t.key === 'venues').counts.review, 1)
+  // The venue row is in needs review and only links: the courts' own details aren't rewritten.
+  const vrow = p.tables.find(t => t.key === 'venues').rows.review[0]
+  assert.equal(vrow.writes, false); assert.match(vrow.match, /Linked to Wendreda Park Courts \(your choice\)/)
+  assert.equal(updates(p, 'tp_venues').length, 0)
+  // Register entries at the matched venue are new, not review (the venue has its own decision).
+  assert.equal(p.tables.find(t => t.key === 'registers').counts.new, 1)
+  // Aisha and Hannah link to the existing courts.
   assert.equal(updates(p, 'tp_families').find(o => o.id === 'f-aisha').patch.community_venue_id, 'v-courts')
   assert.equal(inserts(p, 'tp_families').find(f => f.guardian_name === 'Hannah Wood').community_venue_id, 'v-courts')
 })
