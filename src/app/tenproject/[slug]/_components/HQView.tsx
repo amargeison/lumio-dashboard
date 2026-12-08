@@ -148,7 +148,7 @@ export default function HQView({ section, onSectionChange }: {
       {tab === 'tenors' && <TenorsTab />}
       {tab === 'venues' && <VenuesTab initialId={openId} />}
       {tab === 'families' && <FamiliesTab />}
-      {tab === 'comms' && <CommsTab />}
+      {tab === 'comms' && <CommsTab key={schoolFilter ?? ''} initialSub={schoolFilter === 'newsletters' ? 'newsletters' : undefined} />}
       {tab === 'social' && <SocialTab />}
       {tab === 'website' && <WebsiteTab />}
       {tab === 'leads' && <LeadsTab />}
@@ -157,7 +157,7 @@ export default function HQView({ section, onSectionChange }: {
       {tab === 'settings' && <SettingsTab />}
 
       {tab === 'overview' && (<>
-      {ctx.mode === 'live' && <ImpactGettingStarted onNavigate={t => { if (t === 'website') window.location.href = `/impact/${ctx.org?.slug}/editor`; else goTo(t as HqTab) }} />}
+      {ctx.mode === 'live' && <ImpactGettingStarted onNavigate={t => { if (t === 'website') window.location.href = `/impact/${ctx.org?.slug}/editor`; else { const [tabId, sub] = t.split(':'); goTo(tabId as HqTab, undefined, sub) } }} />}
       {/* Programme health stats */}
       {ctx.mode === 'live' ? (
         // At most four across, so seven tiles wrap 4 + 3 instead of squeezing their text.

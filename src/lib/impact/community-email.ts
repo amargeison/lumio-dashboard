@@ -7,6 +7,7 @@
 //                  or a new invite link when they have no login yet). Nothing else is
 //                  said, and the page's reply is the same as for a new family.
 
+import { venuePlace } from './venue-place'
 import { formatDayTime } from './session-time'
 import { brandHeaderHtml, type EmailBrand } from './email-brand'
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
@@ -14,9 +15,9 @@ const button = (href: string, label: string) =>
   `<p><a href="${esc(href)}" style="display:inline-block;background:#111;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:bold;">${esc(label)}</a></p>`
 const wrap = (body: string) => `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#111;max-width:520px;">${body}</div>`
 
-export interface VenueLine { name: string; session_day?: string | null; session_time?: string | null; address?: string | null; postcode?: string | null }
+export interface VenueLine { name: string; session_day?: string | null; session_time?: string | null; address?: string | null; town?: string | null; postcode?: string | null }
 export const venueWhen = (v: VenueLine) => formatDayTime(v.session_day, v.session_time) || null
-export const venueWhere = (v: VenueLine) => [v.address, v.postcode].filter(Boolean).join(', ') || null
+export const venueWhere = (v: VenueLine) => venuePlace(v) || null
 
 export function welcomeEmail(o: { org: string; guardian: string; children: string[]; venue: VenueLine; waitlisted: boolean; appLink: string | null; qrCid: string | null; brand?: EmailBrand | null }) {
   const first = o.guardian.split(' ')[0]

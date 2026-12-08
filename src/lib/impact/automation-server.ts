@@ -37,7 +37,7 @@ export async function loadWorld(db: SupabaseClient, hqId: string, orgName: strin
     return (data ?? []) as T[]
   }
   const [families, children, programmes, sessions, packIssues, venues, booklet, sends, schools, exceptions, items] = await Promise.all([
-    q<AudienceFamily>('tp_families', db.from('tp_families').select(FAMILY_COLS).eq('hq_id', hqId).limit(20000)),
+    q<AudienceFamily>('tp_families', db.from('tp_families').select(FAMILY_COLS).eq('hq_id', hqId).is('erased_at', null).limit(20000)),
     q<AutomationWorld['children'][number]>('tp_children', db.from('tp_children').select('id, family_id, programme_id, school_id').eq('hq_id', hqId).limit(50000)),
     q<AutomationWorld['programmes'][number]>('tp_programmes', db.from('tp_programmes').select('id, school_id, current_week, status, start_date').eq('hq_id', hqId)),
     q<AutomationWorld['sessions'][number]>('tp_sessions', db.from('tp_sessions').select('id, kind, programme_id, venue_id, session_date').eq('hq_id', hqId).gte('session_date', addDays(today, -60)).lte('session_date', addDays(today, 7)).limit(5000)),

@@ -78,7 +78,7 @@ async function join(req: NextRequest, { params }: { params: Promise<{ slug: stri
   }
   if (looksLikeABot(body, Date.now())) { log('bot', { slug }); return NextResponse.json({ ok: true }) }
 
-  const { data: venues } = await db.from('tp_venues').select('id, name, address, postcode, session_day, session_time, capacity').eq('hq_id', hqId)
+  const { data: venues } = await db.from('tp_venues').select('id, name, address, town, postcode, session_day, session_time, capacity').eq('hq_id', hqId)
   const parsed = parseJoin(body, (venues ?? []).map(v => v.id as string), today())
   if (!parsed.ok) return NextResponse.json({ error: parsed.error, field: parsed.field }, { status: 400 })
   const j = parsed.value

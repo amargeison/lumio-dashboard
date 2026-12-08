@@ -10,6 +10,7 @@ import { useImpact } from './ImpactDataContext'
 import ParentWeekend, { PickVenueNudge, useFamilyWeekend } from './ParentWeekend'
 import ParentBooklet, { WeekFacts } from './ParentBooklet'
 import { isoToday, longDate } from '@/lib/impact/compliance'
+import { venuePlace } from '@/lib/impact/venue-place'
 import { familyWeek } from '@/lib/impact/family-week'
 import { moduleOn, privacyUrlOf } from '@/lib/impact/org'
 import { parentPackLines } from '@/lib/impact/packs'
@@ -97,7 +98,7 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
   const block = CURRICULUM[1] // weeks 3 & 4 — BACKHAND
   // The family's linked weekend venue
   const homeVenue = VENUE_DETAILS[PARENT.venue.id]
-  const MAP_Q = encodeURIComponent(`${homeVenue?.address}, ${homeVenue?.postcode}`)
+  const MAP_Q = encodeURIComponent(venuePlace(homeVenue))
   const childNames = PARENT.children.map(c => c.name)
   // Live portal with no families registered yet
   const noFamily = PARENT.children.length === 0
@@ -139,7 +140,7 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
                   {!thisWeek.sessionThisWeek && !thisWeek.next && weekendNext ? <>
                     <div style={{ fontSize: 10.5, fontWeight: 800, opacity: 0.85, letterSpacing: 1 }}>{weekendNext === isoToday() ? 'TODAY' : 'NEXT UP'}</div>
                     <div style={{ fontSize: 22, fontWeight: 900, marginTop: 2 }}>Weekend session</div>
-                    <div style={{ fontSize: 12, marginTop: 6, opacity: 0.95 }}>{weekendVenue} · {longDate(weekendNext)}</div>
+                    <div style={{ fontSize: 12, marginTop: 6, opacity: 0.95 }}>{weekendVenue} · {fw!.whenOf(weekendNext)}</div>
                   </> : <>
                   <div style={{ fontSize: 10.5, fontWeight: 800, opacity: 0.85, letterSpacing: 1 }}>{!thisWeek.sessionThisWeek ? 'NO SESSION THIS WEEK' : thisWeek.week ? `WEEK ${thisWeek.week}` : 'THIS WEEK'}</div>
                   <div style={{ fontSize: 22, fontWeight: 900, marginTop: 2 }}>{!thisWeek.sessionThisWeek && !thisWeek.next ? 'Nothing coming up yet' : `${thisWeek.sessionThisWeek ? '' : 'Next up: '}${thisWeek.booklet?.title || (thisWeek.week ? `Week ${thisWeek.week}` : 'Your programme')}`}</div>
@@ -151,7 +152,7 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
                 )}
                 <button onClick={() => setTab('sessions')} style={{ background: '#fff', border: 'none', borderRadius: 12, padding: 14, cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', width: '100%' }}>
                   <div style={{ fontSize: 10.5, fontWeight: 800, color: TP_RED, letterSpacing: 0.6 }}>NEXT SESSION</div>
-                  <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginTop: 3 }}>{nextIsWeekend ? `${longDate(weekendNext!)} · ${weekendVenue}` : thisWeek.next ? `${longDate(thisWeek.next.session_date)}${thisWeek.next.venue ? ` · ${thisWeek.next.venue}` : ''}` : 'No sessions coming up yet'}</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK, marginTop: 3 }}>{nextIsWeekend ? `${fw!.whenOf(weekendNext!)} · ${weekendVenue}` : thisWeek.next ? `${longDate(thisWeek.next.session_date)}${thisWeek.next.venue ? ` · ${thisWeek.next.venue}` : ''}` : 'No sessions coming up yet'}</div>
                 </button>
                 {fw?.hereOpen && <ParentWeekend />}
                 {live && parent && <PickVenueNudge onOpen={() => setTab('sessions')} />}
@@ -293,7 +294,7 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
                   {!sessionsByChild?.[c.id ?? '']?.length && !weekendDates.length && <div style={{ fontSize: 12, color: '#6B6560' }}>No sessions yet.</div>}
                   {weekendDates.map(d => (
                     <div key={`w-${d}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: TP_DARK, borderTop: '1px solid #F0EBE5', padding: '6px 0' }}>
-                      <span>{longDate(d)} · {weekendVenue}</span><Pill tone="grey">{d === isoToday() ? 'TODAY' : 'COMING UP'}</Pill>
+                      <span>{fw!.whenOf(d)} · {weekendVenue}</span><Pill tone="grey">{d === isoToday() ? 'TODAY' : 'COMING UP'}</Pill>
                     </div>
                   ))}
                   {(sessionsByChild?.[c.id ?? ''] ?? []).map(s => {
@@ -317,7 +318,7 @@ export default function ParentApp({ fullScreen = false }: { fullScreen?: boolean
                 <div style={{ fontSize: 16, fontWeight: 900, color: TP_DARK, marginTop: 4 }}>{PARENT.venue.name}</div>
                 <div style={{ fontSize: 12.5, color: '#6B6560', marginTop: 2 }}>{PARENT.venue.day} {PARENT.venue.time} · free · all the family welcome</div>
                 <div style={{ fontSize: 11.5, color: '#5B554F', marginTop: 8, background: TP_PAPER, borderRadius: 9, padding: '8px 10px' }}>
-                  <MapPin size={12} style={{ verticalAlign: '-2px', marginRight: 5, color: TP_RED }} />{homeVenue?.address}, {homeVenue?.postcode}
+                  <MapPin size={12} style={{ verticalAlign: '-2px', marginRight: 5, color: TP_RED }} />{venuePlace(homeVenue)}
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
                   <a href={`https://maps.google.com/?q=${MAP_Q}`} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: 'center', background: TP_PAPER, color: TP_DARK, border: '1px solid #E7E2DC', borderRadius: 9, padding: '9px 0', fontSize: 11.5, fontWeight: 800, textDecoration: 'none' }}>

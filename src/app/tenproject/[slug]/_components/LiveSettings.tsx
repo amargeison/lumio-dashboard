@@ -643,6 +643,7 @@ function describe(r: LogRow): string {
     if (d.erasedFamily) return `Erased a family (${d.children ?? 0} children, ${d.messages ?? 0} messages)`
     if (d.action === 'google drive import') return `Took “${String(d.file ?? '')}” from Google Drive (${DRIVE_TARGET_LABEL[String(d.target)] ?? 'an upload'})`
   }
+  if (r.section === 'messaging' && d.newsletterTest) return 'Sent themselves a test newsletter'
   if (r.section === 'people') return String(d.action ?? 'Changed access').replace(/^./, c => c.toUpperCase())
   if (r.section === 'venues' && d.venue) return 'Changed a venue’s usual session'
   if (r.section === 'booklet') return d.packItem ? `Saved the pack item “${String(d.name ?? '')}”` : 'Saved the booklet'

@@ -6,8 +6,8 @@
 // Plus the live Add-coach modal.
 
 import React, { useState } from 'react'
-import { ArrowLeft, Phone, Mail, School, MapPin, X, UserPlus } from 'lucide-react'
-import { Card, SectionTitle, Pill } from './ui'
+import { ArrowLeft, Phone, Mail, School, MapPin } from 'lucide-react'
+import { Card, SectionTitle, Pill, Modal, ModalFooter } from './ui'
 import UpcomingCalendar from './UpcomingCalendar'
 import { TP_RED, TP_DARK, type TpCoach, type TpPersonDetail } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
@@ -167,14 +167,7 @@ export function AddCoachModal({ onAdd, onClose }: {
   const label = { fontSize: 10.5, fontWeight: 800, color: '#8A847E', letterSpacing: 0.5, marginBottom: 4, display: 'block' } as const
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: '#00000066', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }} onClick={onClose}>
-      <div style={{ background: '#fff', borderRadius: 16, padding: 22, maxWidth: 460, width: '100%' }} onClick={e => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <div style={{ fontSize: 16, fontWeight: 900, color: TP_DARK }}>
-            <UserPlus size={16} style={{ verticalAlign: '-2px', marginRight: 7, color: TP_RED }} />Add coach
-          </div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B6560' }}><X size={18} /></button>
-        </div>
+    <Modal title="Add coach" onClose={onClose}>
         <div style={{ display: 'grid', gap: 11 }}>
           <div>
             <span style={label}>FULL NAME</span>
@@ -208,10 +201,11 @@ export function AddCoachModal({ onAdd, onClose }: {
         <div style={{ fontSize: 11, color: '#8A847E', marginTop: 12, background: '#F7F5F2', borderRadius: 9, padding: '9px 11px' }}>
           They’ll get an invite to complete onboarding — DBS, safeguarding training, First Aid and insurance are verified before they can deliver unsupervised.
         </div>
-        <button onClick={submit} disabled={!name.trim()} style={{ marginTop: 14, width: '100%', background: name.trim() ? TP_RED : '#D9D3CC', color: '#fff', border: 'none', borderRadius: 10, padding: '12px 16px', fontSize: 13.5, fontWeight: 900, cursor: name.trim() ? 'pointer' : 'not-allowed' }}>
+        <ModalFooter>
+          <button onClick={submit} disabled={!name.trim()} style={{ width: '100%', background: name.trim() ? TP_RED : '#D9D3CC', color: '#fff', border: 'none', borderRadius: 10, padding: '12px 16px', fontSize: 13.5, fontWeight: 900, cursor: name.trim() ? 'pointer' : 'not-allowed' }}>
           Send invite & add to roster
         </button>
-      </div>
-    </div>
+        </ModalFooter>
+    </Modal>
   )
 }

@@ -18,6 +18,7 @@
 //     changes that family here: HQ checks any new children.
 //   · A coach can change it up to 7 days later; every change is logged with who and when.
 
+import { venuePlace } from '@/lib/impact/venue-place'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Check, X, UserPlus, Hand, Search, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
@@ -306,7 +307,7 @@ function WalkIn({ sessionId, onDone }: { sessionId: string; onDone: (message: st
 
 // ── The weekend sessions list (Coach view and the coach's app; HQ sees every venue) ──
 
-interface VenueRow { id: string; name: string; session_day: string | null; session_time: string | null; session_minutes: number | null; status: string; address: string | null; postcode: string | null }
+interface VenueRow { id: string; name: string; session_day: string | null; session_time: string | null; session_minutes: number | null; status: string; address: string | null; town?: string | null; postcode: string | null }
 
 /** A coach's weekend venues (or, for HQ, all of them): today's register, the last 7 days', and what's next. */
 export function LiveWeekendSessions({ compact }: { compact?: boolean }) {
@@ -333,7 +334,7 @@ export function LiveWeekendSessions({ compact }: { compact?: boolean }) {
       }
       const hq = await currentHq(db)
       const [{ data: v, error }, { data: x }] = await Promise.all([
-        db.from('tp_venues').select('id, name, session_day, session_time, session_minutes, status, address, postcode').eq('hq_id', hq).order('name'),
+        db.from('tp_venues').select('id, name, session_day, session_time, session_minutes, status, address, town, postcode').eq('hq_id', hq).order('name'),
         db.from('tp_venue_exceptions').select('venue_id, on_date').eq('hq_id', hq),
       ])
       if (stop) return
@@ -367,7 +368,7 @@ export function LiveWeekendSessions({ compact }: { compact?: boolean }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div>
               <div style={{ fontSize: 14, fontWeight: 900 }}>{v.name}</div>
-              <div style={{ fontSize: 12, color: '#6B6560', marginTop: 2 }}>{running ? formatDayTime(v.session_day, v.session_time) || 'No day or time set' : v.status === 'paused' ? 'Paused' : 'Coming soon'}{[v.address, v.postcode].filter(Boolean).length ? ` · ${[v.address, v.postcode].filter(Boolean).join(', ')}` : ''}</div>
+              <div style={{ fontSize: 12, color: '#6B6560', marginTop: 2 }}>{running ? formatDayTime(v.session_day, v.session_time) || 'No day or time set' : v.status === 'paused' ? 'Paused' : 'Coming soon'}{venuePlace(v) ? ` · ${venuePlace(v)}` : ''}</div>
             </div>
           </div>
           {running && (

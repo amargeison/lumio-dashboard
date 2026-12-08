@@ -18,7 +18,8 @@ export interface StartFacts {
   team: number
   /** The org's sending address is verified (Settings → Integrations). */
   senderVerified: boolean
-  /** A newsletter has gone out or been scheduled, or a test of one was sent. */
+  /** A newsletter has gone out or been scheduled, or HQ sent themselves a test of any newsletter
+   *  (recorded by the server in impact_settings_log: messaging, { newsletterTest })). */
   newsletter: boolean
   /** The org's website is published at its public address (only asked when the Website
    *  module is on). A /site-preview/ publish doesn't count: see sitePublishedPublicly. */
@@ -49,7 +50,7 @@ export function gettingStartedSteps(f: StartFacts): StartStep[] {
     { id: 'sender', label: 'Check your sending address and brand voice', nav: 'settings', cta: 'Open Settings',
       why: 'Emails go from your own verified address, and AI drafts sound like you.',
       done: f.senderVerified && !!((voice?.tone ?? '').trim() || (voice?.signOff ?? '').trim()) },
-    { id: 'newsletter', label: 'Send yourself a test newsletter', nav: 'comms', cta: 'Open Communications',
+    { id: 'newsletter', label: 'Send yourself a test newsletter', nav: 'comms:newsletters', cta: 'Open Newsletters',
       why: 'See exactly what families will get before anything goes to them.',
       done: f.newsletter },
   ]

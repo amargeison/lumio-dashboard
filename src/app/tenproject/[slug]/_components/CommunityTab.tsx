@@ -9,12 +9,13 @@
 // Live data comes from people.community (hq-load + buildPeople); the demo is the
 // hand-written Rally Ten set in src/data/impact/demo-community.ts and writes nothing.
 
+import { venuePlace } from '@/lib/impact/venue-place'
 import React, { useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { HeartHandshake, MapPin, Printer, Search, Send, UserPlus, Moon, Copy, ExternalLink, AlertTriangle, CheckCircle, Clock } from 'lucide-react'
 import { Card, SectionTitle, Stat, Pill, Modal, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
-import { useImpact, type CommunityVenue } from './ImpactDataContext'
+import { pickableFamilies, useImpact, type CommunityVenue } from './ImpactDataContext'
 import { SendMessageWizard } from './CommsTab'
 import QrCode from './QrCode'
 import { currentHq, impactFetch } from '@/lib/impact/org-scope'
@@ -61,7 +62,7 @@ export default function CommunityTab() {
     ? {
         venues: ctx.people!.community?.venues ?? [],
         visits: ctx.people!.community?.visits ?? [],
-        rows: ctx.people!.families.map(f => ({
+        rows: pickableFamilies(ctx.people!.families).map(f => ({
           id: f.id, guardian: f.guardian, email: f.email, children: f.children.map(c => ({ name: c.name, age: c.age })), hasLogin: !!f.hasLogin,
           consentData: f.consentData, consentPhoto: f.consentPhoto, unsubscribed: f.unsubscribed, checkinCode: f.community?.checkinCode ?? null,
           source: f.community?.source ?? null, community_venue_id: f.community?.venueId ?? null, signed_up_at: f.community?.signedUpAt ?? null,
@@ -178,6 +179,7 @@ export default function CommunityTab() {
             <Card key={v.id} style={{ padding: '13px 14px' }}>
               <div style={{ fontSize: 13.5, fontWeight: 900, color: TP_DARK }}><MapPin size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 4 }} />{v.name}{!running && <span style={{ marginLeft: 6 }}><Pill tone={v.status === 'paused' ? 'grey' : 'amber'}>{v.status === 'paused' ? 'PAUSED' : 'COMING SOON'}</Pill></span>}</div>
               <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 2 }}>{formatDayTime(v.day, v.time) || 'No day set'}</div>
+              {!!venuePlace(v) && <div style={{ fontSize: 11, color: '#8A847E', marginTop: 1 }}>{venuePlace(v)}</div>}
               <div style={{ fontSize: 11.5, color: TP_DARK, marginTop: 8, display: 'grid', gap: 2 }}>
                 <span><b>{n(fams)}</b> famil{fams === 1 ? 'y' : 'ies'}{v.capacity ? ` of ${n(v.capacity)}` : ''}{v.capacity && fams >= v.capacity ? ' — full' : ''}</span>
                 <span>Last session: {last ? `${nice(last)}, ${n(lastCount)} famil${lastCount === 1 ? 'y' : 'ies'}` : 'none yet'}</span>

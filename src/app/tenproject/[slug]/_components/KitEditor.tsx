@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { Modal, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
+import { Modal, ModalFooter, formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import { currentHq } from '@/lib/impact/org-scope'
 import { logChange } from '@/lib/impact/record-edit'
@@ -73,10 +73,10 @@ export function KitListForm({ list, onClose, onSaved }: { list: KitList | null; 
         <div><label htmlFor="kl-i" style={formLabel}>What to bring, one per line</label><textarea id="kl-i" value={items} onChange={e => setItems(e.target.value)} rows={8} placeholder={'24 rackets\n40 red balls\nFirst aid kit'} style={{ ...formField, resize: 'vertical' }} /></div>
         <div><label htmlFor="kl-x" style={formLabel}>Notes</label><input id="kl-x" value={notes} onChange={e => setNotes(e.target.value)} style={formField} /></div>
         {err && <div role="alert" style={{ fontSize: 12, color: '#9B1C1C' }}>{err}</div>}
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+        <ModalFooter style={{ justifyContent: 'space-between' }}>
           {list ? <button type="button" onClick={remove} style={{ ...buttonSecondary, color: TP_RED }}><Trash2 size={13} /> Remove</button> : <span />}
           <span style={{ display: 'flex', gap: 8 }}><button type="button" onClick={onClose} style={buttonSecondary}>Cancel</button><button type="submit" disabled={busy} style={buttonPrimary}>{busy ? 'Saving…' : 'Save'}</button></span>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   )
@@ -124,10 +124,10 @@ export function KitItemForm({ item, venues, categories, onClose, onSaved }: { it
         <div><label htmlFor="ki-l" style={formLabel}>Where it’s kept</label><input id="ki-l" value={v.location} onChange={set('location')} placeholder="e.g. HQ store" style={formField} /></div>
         <div style={{ gridColumn: '1 / -1' }}><label htmlFor="ki-x" style={formLabel}>Notes</label><input id="ki-x" value={v.notes} onChange={set('notes')} style={formField} /></div>
         {err && <div role="alert" style={{ gridColumn: '1 / -1', fontSize: 12, color: '#9B1C1C' }}>{err}</div>}
-        <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, justifyContent: 'space-between' }}>
+        <ModalFooter style={{ gridColumn: '1 / -1', justifyContent: 'space-between' }}>
           {item ? <button type="button" onClick={remove} style={{ ...buttonSecondary, color: TP_RED }}><Trash2 size={13} /> Remove</button> : <span />}
           <span style={{ display: 'flex', gap: 8 }}><button type="button" onClick={onClose} style={buttonSecondary}>Cancel</button><button type="submit" disabled={busy} style={buttonPrimary}>{busy ? 'Saving…' : 'Save'}</button></span>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   )

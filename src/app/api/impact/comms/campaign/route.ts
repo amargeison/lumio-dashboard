@@ -77,6 +77,10 @@ export async function POST(req: NextRequest) {
     const res = await mailer.send([{ to, subject: draft.subject, html, text, headers: {} }])
     if ('error' in res || !res.ids[0]) return NextResponse.json({ error: `The test couldn’t be sent: ${'error' in res ? res.error : 'no id came back'}` }, { status: 502 })
     console.log('[impact/comms/campaign] test sent', JSON.stringify({ hq: hqId, campaign: id }))
+    // Getting started's "Send yourself a test newsletter": recorded here, by the server, so it ticks
+    // whoever sent it and can't be lost to a settings save from another tab.
+    const logged = await service.from('impact_settings_log').insert({ hq_id: hqId, actor_id: user.id, section: 'messaging', source: 'server', diff: { newsletterTest: id } })
+    if (logged.error) console.error('[impact/comms/campaign] test not logged', logged.error.message)
     return NextResponse.json({ ok: true, to })
   }
 

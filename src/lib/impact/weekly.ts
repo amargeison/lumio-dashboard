@@ -15,6 +15,8 @@
 // every one with alt text. Weekend community sessions run all year; only a dated
 // exception ("No session this week") stops one. Term dates play no part here.
 
+import { venuePlace } from './venue-place'
+
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const line = (v: unknown, max: number) => String(v ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, max)
 const para = (v: unknown, max: number) => String(v ?? '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, max)
@@ -366,7 +368,7 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
   if (groups.length) {
     const linesHtml = groups.map(g => `<div style="font-family:${FONT};font-size:13px;font-weight:bold;letter-spacing:1px;color:${colour};text-transform:uppercase;margin:16px 0 6px;">${esc(g.area)}</div>`
       + g.lines.map(l => {
-        const where = [l.town, l.postcode].filter(Boolean).join(', ')
+        const where = venuePlace({ town: l.town, postcode: l.postcode })
         const name = `${esc(l.venue)}${l.inclusive ? '*' : ''}`
         const nameHtml = l.link ? `<a href="${esc(l.link.url)}" target="_blank" style="color:#111111;font-weight:bold;text-decoration:underline;">${name}</a>` : `<b>${name}</b>`
         const direct = l.link?.direct ? ` &nbsp;<a href="${esc(l.link.url)}" target="_blank" style="color:${colour};font-weight:bold;">Book directly</a>` : ''
@@ -379,7 +381,7 @@ export function renderWeekly(subject: string, preheader: string, c: WeeklyConten
     const title = sessionsTitle(when)
     parts.push(row(h2(title, colour) + linesHtml + noteHtml))
     text.push([title.toUpperCase(), ...groups.map(g => [`${g.area.toUpperCase()}`, ...g.lines.map(l => [
-      `${l.venue}${l.inclusive ? '*' : ''}${[l.town, l.postcode].filter(Boolean).length ? `, ${[l.town, l.postcode].filter(Boolean).join(', ')}` : ''}`,
+      `${l.venue}${l.inclusive ? '*' : ''}${venuePlace({ town: l.town, postcode: l.postcode }) ? `, ${venuePlace({ town: l.town, postcode: l.postcode })}` : ''}`,
       l.state === 'on' ? `${l.dateLabel}${l.time ? `, ${l.time}` : ''}` : 'No session this week',
       l.partner ? `With ${l.partner.name}` : '',
       l.link?.direct ? `Book directly: ${l.link.url}` : '',

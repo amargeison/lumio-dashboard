@@ -22,15 +22,23 @@ export default function ImpactGettingStarted({ onNavigate }: { onNavigate: (tab:
   const live = ctx.mode === 'live' && !!ctx.org?.canEdit
   const websiteOn = moduleOn(settings, 'website')
 
+  // Checked again when a test newsletter goes (NewslettersTab), without leaving the page.
+  const [recheck, setRecheck] = useState(0)
+  useEffect(() => {
+    const bump = () => setRecheck(n => n + 1)
+    window.addEventListener('impact:newsletter-test', bump); return () => window.removeEventListener('impact:newsletter-test', bump)
+  }, [])
   useEffect(() => {
     if (!live) return
     let stop = false
     ;(async () => {
       const db = sb(); const hq = await currentHq(db)
-      const [m, i, c, site, status] = await Promise.all([
+      const [m, i, c, t, site, status] = await Promise.all([
         db.from('impact_members').select('id', { count: 'exact', head: true }).eq('hq_id', hq).in('role', ['coach', 'hq', 'website']).is('revoked_at', null),
         db.from('impact_invites').select('id', { count: 'exact', head: true }).eq('hq_id', hq).in('role', ['coach', 'hq', 'website']).is('revoked_at', null),
         db.from('impact_campaigns').select('id', { count: 'exact', head: true }).eq('hq_id', hq).eq('kind', 'newsletter').in('status', ['sent', 'sending', 'scheduled']),
+        // A test of any newsletter, recorded by the campaign route (any HQ login, any tab).
+        db.from('impact_settings_log').select('id', { count: 'exact', head: true }).eq('hq_id', hq).eq('section', 'messaging').not('diff->newsletterTest', 'is', null),
         websiteOn ? db.from('impact_sites').select('live_publish_id, noindex, public_url').eq('hq_id', hq) : Promise.resolve({ data: [] as { live_publish_id: string | null; noindex: boolean; public_url: string }[] }),
         impactFetch('/api/impact/settings/status').then(r => r.json()).catch(() => null),
       ])
@@ -38,13 +46,13 @@ export default function ImpactGettingStarted({ onNavigate }: { onNavigate: (tab:
       setExtra({
         team: (m.count ?? 0) + (i.count ?? 0),
         senderVerified: (status as { email?: { state?: string } } | null)?.email?.state === 'connected',
-        newsletter: (c.count ?? 0) > 0 || !!settings.onboarding?.newsletterTestAt,
+        newsletter: (c.count ?? 0) > 0 || (t.count ?? 0) > 0 || !!settings.onboarding?.newsletterTestAt,
         // Only a publish at the public address counts, not a /site-preview/ one.
         websitePublished: ((site.data ?? []) as { live_publish_id: string | null; noindex: boolean; public_url: string }[]).some(sitePublishedPublicly),
       })
     })()
     return () => { stop = true }
-  }, [live, websiteOn, settings.onboarding?.newsletterTestAt])
+  }, [live, websiteOn, settings.onboarding?.newsletterTestAt, recheck])
 
   if (!live || !extra) return null
   const steps = gettingStartedSteps({

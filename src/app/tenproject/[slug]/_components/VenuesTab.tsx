@@ -3,6 +3,7 @@
 // HQ Weekend Venues tab — everything about each community venue in one place:
 // access, storage, sessions, TENOR team, attendance, feeder schools, actions.
 
+import { venuePlace } from '@/lib/impact/venue-place'
 import React, { useEffect, useState } from 'react'
 import { ArrowLeft, MapPin, Users, Package, TrendingUp, ClipboardList, ExternalLink, KeyRound } from 'lucide-react'
 import { Card, SectionTitle, Pill, EmptyState } from './ui'
@@ -96,7 +97,7 @@ export default function VenuesTab({ initialId }: { initialId?: string }) {
                 {d?.inclusive && <span style={{ marginLeft: 8 }}><Pill tone="green">INCLUSIVE SESSIONS</Pill></span>}
                 {selected.external && <span style={{ marginLeft: 8 }}><Pill tone="grey">LINKED VENUE</Pill></span>}
               </div>
-              <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 5 }}>{[d?.address, d?.postcode].filter(x => x && x !== '—').join(' · ')}</div>
+              <div style={{ color: '#C9C4BE', fontSize: 12.5, marginTop: 5 }}>{venuePlace(d, ' · ')}</div>
               <div style={{ color: '#C9C4BE', fontSize: 12, marginTop: 4 }}>{[courtsLabel(d?.courts), d?.surface].filter(x => x && x !== '—').join(' · ')}</div>
             </div>
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
@@ -224,7 +225,7 @@ export default function VenuesTab({ initialId }: { initialId?: string }) {
                     {v.external && <Pill tone="grey">LINKED</Pill>}
                   </div>
                 </div>
-                <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 4 }}>{[formatDayTime(v.day, v.time), d?.postcode, live ? (v.coaches?.length ? v.coaches.join(', ') : 'no coach yet') : `lead: ${d?.leadCoach}`].filter(Boolean).join(' · ')}</div>
+                <div style={{ fontSize: 11.5, color: '#6B6560', marginTop: 4 }}>{[formatDayTime(v.day, v.time), venuePlace({ town: d?.town, postcode: d?.postcode }), live ? (v.coaches?.length ? v.coaches.join(', ') : 'no coach yet') : `lead: ${d?.leadCoach}`].filter(Boolean).join(' · ')}</div>
                 <div style={{ fontSize: 12, color: '#5B554F', marginTop: 8, background: '#F7F5F2', borderRadius: 9, padding: '8px 11px' }}>
                   {[courtsLabel(d?.courts), vols ? `${v.tenors} ${v.tenors === 1 ? brand.volunteer : brand.volunteers}` : null, `${d?.familiesRegistered ?? 0} ${d?.familiesRegistered === 1 ? 'family' : 'families'} registered`].filter(x => x && x !== '—').join(' · ')}
                 </div>

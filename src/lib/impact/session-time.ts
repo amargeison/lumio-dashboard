@@ -60,6 +60,18 @@ export function sessionWindow(time: string | null | undefined, minutes?: number 
 /** "10:30" */
 export const hhmm = (mins: number) => `${String(Math.floor(mins / 60) % 24).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`
 
+/** "10:00–11:00" from "10:00-11:00", "10am-11am", "Sat 10am" (+ the venue's length, else an hour); "" when no time can be read. */
+export function sessionTimeRange(time: string | null | undefined, minutes?: number | null): string {
+  const w = sessionWindow(cleanDayTime(null, time).time, minutes)
+  return w ? `${hhmm(w.start)}–${hhmm(w.end)}` : ''
+}
+
+/** "Sat 12 Dec, 10:00–11:00" for one session date; just "Sat 12 Dec" when the venue has no readable time. */
+export function sessionWhen(isoDate: string, time: string | null | undefined, minutes?: number | null): string {
+  const d = new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(/,/g, '')
+  return [d, sessionTimeRange(time, minutes)].filter(Boolean).join(', ')
+}
+
 /** Is a time something a session can be read from? (The venue form refuses one that isn't.) */
 export const timeReadable = (time: string) => !!sessionWindow(cleanDayTime(null, time).time)
 

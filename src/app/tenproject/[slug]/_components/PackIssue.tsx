@@ -8,7 +8,7 @@
 import React, { useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Gift, PoundSterling } from 'lucide-react'
-import { Card, Modal, Pill, SectionTitle, buttonPrimary, buttonSecondary, formField, formLabel } from './ui'
+import { Card, Modal, ModalFooter, Pill, SectionTitle, buttonPrimary, buttonSecondary, formField, formLabel } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
 import { moduleOn } from '@/lib/impact/org'
@@ -82,10 +82,10 @@ export function IssuePackDialog({ child, actor, sessionId, onClose }: { child: C
         ))}
       </div>
       {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginTop: 10 }}>{err}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+      <ModalFooter>
         <button onClick={onClose} style={buttonSecondary}>Cancel</button>
         <button onClick={confirm} disabled={busy || !count} style={{ ...buttonPrimary, opacity: busy || !count ? 0.6 : 1 }}>{busy ? 'Issuing…' : `Issue ${count} item${count === 1 ? '' : 's'}`}</button>
-      </div>
+      </ModalFooter>
       {paying && <PaymentDialog child={child} item={paying} onClose={() => setPaying(null)} />}
     </Modal>
   )
@@ -139,13 +139,13 @@ export function ReturnDialog({ child, actor, onClose }: { child: ChildRef; actor
       <label style={{ display: 'block', marginTop: 10 }}><span style={formLabel}>{reason === 'other' ? 'Note (required)' : 'Note (optional)'}</span><input value={note} onChange={e => setNote(e.target.value)} style={formField} /></label>
       <div style={{ fontSize: 11.5, color: MUTED, marginTop: 8 }}>{restocks ? 'This goes back into stock.' : 'This is written off, not put back into stock.'}</div>
       {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginTop: 10 }}>{err}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+      <ModalFooter>
         <button onClick={onClose} style={buttonSecondary}>Cancel</button>
         <button onClick={() => run(false)} disabled={busy} style={buttonSecondary}>Return</button>
         <button onClick={() => run(true)} disabled={busy || !inStock} title={inStock ? undefined : 'None in stock'} style={{ ...buttonPrimary, opacity: busy || !inStock ? 0.6 : 1 }}>
           {busy ? 'Saving…' : !inStock ? `No ${lineLabel(line.item, newSize)} in stock` : line.item.has_sizes ? `Return and re-issue in ${size}` : 'Return and replace'}
         </button>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }
@@ -186,10 +186,10 @@ export function PaymentDialog({ child, item, onClose }: { child: ChildRef; item:
         <label><span style={formLabel}>Reference (optional)</span><input value={reference} onChange={e => setReference(e.target.value)} style={formField} /></label>
       </div>
       {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginTop: 10 }}>{err}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+      <ModalFooter>
         <button onClick={onClose} style={buttonSecondary}>Cancel</button>
         <button onClick={save} disabled={busy} style={buttonPrimary}>{busy ? 'Saving…' : 'Record payment'}</button>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }

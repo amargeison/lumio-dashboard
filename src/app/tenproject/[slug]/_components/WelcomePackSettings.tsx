@@ -6,7 +6,7 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, BookOpen, FileUp, Gift, Pencil, Plus, X } from 'lucide-react'
-import { Card, Modal, Pill, SectionTitle, buttonPrimary, buttonSecondary, formField, formLabel } from './ui'
+import { Card, Modal, ModalFooter, Pill, SectionTitle, buttonPrimary, buttonSecondary, formField, formLabel } from './ui'
 import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { currentHq } from '@/lib/impact/org-scope'
 import { amountOrNull, reorderItems, saveBooklet, saveItem, useExamplePack, type ItemDraft } from '@/lib/impact/pack-actions'
@@ -54,10 +54,10 @@ function ItemDialog({ item, nextSort, onClose }: { item: PackItem | null; nextSo
       {hasSizes && <label style={{ display: 'block', marginTop: 8 }}><span style={formLabel}>Sizes, separated by commas</span><input value={sizes} onChange={e => setSizes(e.target.value)} placeholder="5-6, 7-8, 9-10, 11-12" style={formField} /></label>}
       {item && <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: 12.5, color: TP_DARK }}><input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Still part of the pack</label>}
       {err && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginTop: 10 }}>{err}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+      <ModalFooter>
         <button onClick={onClose} style={buttonSecondary}>Cancel</button>
         <button onClick={save} disabled={busy} style={buttonPrimary}>{busy ? 'Saving…' : 'Save'}</button>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }
@@ -76,10 +76,10 @@ function ImportDialog({ booklet, onConfirm, onClose, busy, error }: { booklet: B
       </div>
       <div style={{ fontSize: 12, color: '#6B6560', marginTop: 10 }}>This replaces the booklet’s text, weeks and stickers. Your PDF stays, and so do your video links unless the file has its own.</div>
       {error && <div role="alert" style={{ fontSize: 12, color: TP_RED, marginTop: 10 }}>{error}</div>}
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+      <ModalFooter>
         <button onClick={onClose} style={buttonSecondary}>Cancel</button>
         <button onClick={onConfirm} disabled={busy} style={buttonPrimary}>{busy ? 'Importing…' : 'Import booklet'}</button>
-      </div>
+      </ModalFooter>
     </Modal>
   )
 }

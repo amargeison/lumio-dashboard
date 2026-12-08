@@ -168,17 +168,17 @@ type SubTab = 'inbox' | 'newsletters' | 'automations' | 'audiences'
 
 // Live portals: the real Inbox, Newsletters, Automations and Audiences (LiveComms).
 // The demo keeps its canned tabs below.
-export default function CommsTab() {
+export default function CommsTab({ initialSub }: { initialSub?: 'inbox' | 'newsletters' | 'automations' | 'audiences' } = {}) {
   const { mode } = useImpact()
-  return mode === 'live' ? <LiveComms /> : <DemoComms />
+  return mode === 'live' ? <LiveComms initialSub={initialSub} /> : <DemoComms initialSub={initialSub} />
 }
 
-function DemoComms() {
+function DemoComms({ initialSub }: { initialSub?: SubTab }) {
   const ctx = useImpact()
   const { copy } = ctx
   const { COMMS_INBOX, COMMS_STATS_NL, COMMS_CAMPAIGNS, COMMS_TEMPLATES, COMMS_AUDIENCES, COMMS_JOURNEYS, COMMS_EVENT_AUTOS } = ctx.data
   const AI_NEWSLETTER_ANGLES = copy.comms.newsletterAngles
-  const [sub, setSub] = useState<SubTab>('inbox')
+  const [sub, setSub] = useState<SubTab>(initialSub ?? 'inbox')
   const [wizard, setWizard] = useState<{ open: boolean; message?: string }>({ open: false })
   const [filter, setFilter] = useState<'all' | 'email' | 'sms' | 'app' | 'whatsapp'>('all')
   const [readIds, setReadIds] = useState<string[]>([])

@@ -187,6 +187,7 @@ function Builder({ initial, presetAudience, onClose }: { initial: CampaignListRo
     const j = await r.json().catch(() => ({}))
     if (!r.ok) throw new Error(j.error || 'The test couldn’t be sent.')
     flash(true, `Test sent to ${j.to}.`)
+    window.dispatchEvent(new Event('impact:newsletter-test'))
     // Getting started: "Send yourself a test newsletter" is done.
     if (org?.canEdit && !org.settings.onboarding?.newsletterTestAt) await org.save({ ...org.settings, onboarding: { ...(org.settings.onboarding ?? {}), newsletterTestAt: new Date().toISOString() } })
   })
