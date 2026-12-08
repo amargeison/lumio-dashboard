@@ -18,7 +18,7 @@
 //     changes that family here: HQ checks any new children.
 //   · A coach can change it up to 7 days later; every change is logged with who and when.
 
-import { venuePlace } from '@/lib/impact/venue-place'
+import { venuePlace, type VenuePlaceParts } from '@/lib/impact/venue-place'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Check, X, UserPlus, Hand, Search, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
@@ -53,6 +53,23 @@ export default function WeekendRegister({ venueId, date, onClose }: { venueId: s
   const [walkIn, setWalkIn] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [changed, setChanged] = useState(false)
+  // Where the venue is, for the header: the register RPC (245/248) has no address fields. HQ reads
+  // tp_venues; a coach gets their own venues' address, town and postcode from impact_weekend_venues.
+  const [place, setPlace] = useState('')
+  useEffect(() => {
+    let stop = false
+    ;(async () => {
+      const db = sb()
+      const { data } = await db.from('tp_venues').select('address, town, postcode').eq('id', venueId).maybeSingle()
+      let row = data as VenuePlaceParts | null
+      if (!row) {
+        const { data: vs } = await db.rpc('impact_weekend_venues')
+        row = ((vs ?? []) as (VenuePlaceParts & { id: string })[]).find(v => v.id === venueId) ?? null
+      }
+      if (!stop) setPlace(venuePlace(row))
+    })()
+    return () => { stop = true }
+  }, [venueId])
 
   const load = useCallback(async () => {
     const { data, error } = await sb().rpc('impact_weekend_register', { p_venue: venueId, p_date: date })
@@ -101,6 +118,7 @@ export default function WeekendRegister({ venueId, date, onClose }: { venueId: s
           <div style={{ fontSize: 11, fontWeight: 800, color: TP_RED, letterSpacing: 0.6 }}>WEEKEND REGISTER</div>
           <div style={{ fontSize: 17, fontWeight: 900, marginTop: 2 }}>{reg.venue.name}</div>
           <div style={{ fontSize: 12.5, color: '#C9C4BE', marginTop: 2 }}>{niceDate(reg.date)}{reg.venue.time ? ` · ${formatDayTime(null, reg.venue.time)}` : ''}</div>
+          {place && <div style={{ fontSize: 12, color: '#C9C4BE', marginTop: 2 }}>{place}</div>}
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           <div style={{ textAlign: 'center' }}><div style={{ fontSize: 22, fontWeight: 900, color: TP_RED }}>{present}</div><div style={{ fontSize: 9, color: '#8A847E', fontWeight: 800 }}>PRESENT</div></div>
