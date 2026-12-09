@@ -13,7 +13,7 @@ critical workflow rules.
 **Stack:** Next.js, React, TypeScript, Supabase
 **Live URLs:** lumiosports.com (10 sport portals) + lumiocms.com (currently behind waitlist)
 **Working branch:** dev (push everything here, never to main directly)
-**Production deploy:** `npm run golive` from dev branch (VPS, NOT Vercel)
+**Production deploy:** GitHub Actions workflow `deploy-lumio.yml` only (VPS, NOT Vercel) — never build or golive locally
 **Supabase project:** nrrympsgxsadiemzqwci (eu-west-2)
 
 ## Critical workflow rules
@@ -22,14 +22,17 @@ critical workflow rules.
 - **NEVER use `git add -A` or `git add .`** — always explicit file-by-file: `git add src/path/to/file.tsx`
 - Always run `git status --short` before committing to confirm only intended files are staged
 - Pre-existing working tree drift (uncommitted files from previous sessions) should be left UNTOUCHED unless explicitly asked
-- Stage individually, commit, push to dev, STOP — never run `npm run golive` unless explicitly told
+- Stage individually, commit, push to dev, STOP — never deploy unless explicitly told
 
 ### Deploy workflow
-- Deploy command: `npm run golive` from dev branch
+- Deploys go through the GitHub Actions workflow `.github/workflows/deploy-lumio.yml` ONLY, in order: dry-run → stage → live
+  - `gh workflow run deploy-lumio.yml -R amargeison/lumio-dashboard --ref main -f mode=dry-run`
+  - `... -f mode=stage` (uploads to lumio-release + smoke test on port 3090; live untouched)
+  - `... -f mode=live` (pushes dev→main merge, swaps into live, restarts PM2, checks lumiosports.com)
+- **NEVER build locally** on the dev laptop (low memory): no `npm run build`, no `npm run golive`, no `scripts/golive.sh`, no `deploy.sh`, no `npm run golive:vps-build`. The workflow's dry-run is the build check.
 - Never reference Vercel — this project deploys to VPS
-- Never run `deploy.sh`
-- Always wait for explicit "deploy" instruction; pushing to dev ≠ deploying to live
-- **Pre-deploy build check:** before `npm run golive`, always run `npm run build` locally. Verify it completes without errors. Type-check (`npx tsc --noEmit`) is necessary but not sufficient.
+- Always wait for explicit "deploy" instruction before running `mode=live`; pushing to dev ≠ deploying to live
+- If `.env.production` on the VPS changes, update the `LUMIO_ENV_PRODUCTION` secret — stage/live refuse to run if they differ
 
 ### Migrations
 - A migration file is never edited after it has been applied; follow-ups go in the next number.
@@ -98,12 +101,12 @@ critical workflow rules.
 
 ## Common pitfalls (learned the hard way)
 
-1. **Type-check is not enough — always `npm run build` before deploy.** `npx tsc --noEmit` catches type errors but does NOT catch:
+1. **Type-check is not enough — always run the workflow's dry-run before deploy.** `npx tsc --noEmit` catches type errors but does NOT catch:
    - Module not found (missing files imported via @/ aliases)
    - Missing exports (importing named exports that don't exist or were renamed)
    - Bundler-time errors (Turbopack/webpack resolution issues)
 
-   Production build (`npm run build`) catches these. Type-check alone has caused at least one production deploy failure where the VPS build broke after type-check passed locally. **Run `npm run build` locally before any `npm run golive`.** If `npm run build` fails locally, `npm run golive` will fail on the VPS too — but you'll find out faster locally without touching production.
+   A production build catches these. Type-check alone has caused at least one production deploy failure where the build broke after type-check passed locally. **Run the workflow in `mode=dry-run` (a full production build on GitHub's runner) before any stage or live deploy** — never `npm run build` locally.
 
 2. **Never assume the role model is the same across portals.** Football Pro = club departments (CEO/Chairman/Manager/etc.). Rugby = individual stakeholders (player/agent/coach/physio/sponsor) — known wrong, deferred restructure in `docs/follow-ups.md`. Always grep `{SPORT}_ROLES` before assuming.
 
