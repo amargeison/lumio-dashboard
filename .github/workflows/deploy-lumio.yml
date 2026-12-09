@@ -1,0 +1,160 @@
+# Production deploy for Lumio, built on GitHub's runner instead of a laptop.
+# Mirrors scripts/golive.sh: clean build of main (with dev merged in) using the
+# production env, upload to a staging folder on the VPS, smoke-test it on a
+# spare port, and only then swap it into live and restart.
+#
+#   dry-run : merge dev into main locally on the runner, build, check. Nothing is
+#             pushed, nothing is uploaded, the VPS is not touched.
+#   stage   : dry-run + upload to lumio-release + smoke test on port 3090.
+#             No push to main, live site untouched.
+#   live    : stage + push the merge to main + swap into live + restart + check.
+#
+# Run: gh workflow run deploy-lumio.yml --ref main -f mode=dry-run
+#
+# Secrets: LUMIO_DEPLOY_SSH_KEY, LUMIO_PROD_KNOWN_HOSTS, LUMIO_ENV_PRODUCTION
+name: Deploy Lumio
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run (build only) / stage (upload + smoke test, no swap) / live"
+        type: choice
+        options: [dry-run, stage, live]
+        default: dry-run
+
+permissions:
+  contents: write   # live mode pushes the dev -> main merge
+
+concurrency:
+  group: deploy-lumio
+  cancel-in-progress: false
+
+env:
+  HOST: lumio@46.224.227.190
+  LIVE: /home/lumio/apps/lumio
+  STAGE: /home/lumio/apps/lumio-release
+  SMOKE_PORT: "3090"
+  SITE: https://lumiosports.com
+  MODE: ${{ inputs.mode }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge dev into main (local to the runner; pushed only in live mode, after the smoke test)
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin dev
+          git merge --no-edit origin/dev
+          echo "Building $(git log --oneline -1)"
+
+      - name: Set up Node 20.20.2 (same as the VPS)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.20.2
+          cache: npm
+
+      - name: Write production env (NEXT_PUBLIC_* values are baked in at build time)
+        env:
+          ENV_PRODUCTION: ${{ secrets.LUMIO_ENV_PRODUCTION }}
+        run: |
+          [ -n "$ENV_PRODUCTION" ] || { echo "❌ LUMIO_ENV_PRODUCTION secret is empty"; exit 1; }
+          (umask 077; printf '%s\n' "$ENV_PRODUCTION" > .env.production)
+
+      - name: Install deps (npm ci)
+        run: npm ci
+
+      - name: Build
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npm run build
+
+      - name: Copy static + public into standalone and check native modules
+        run: |
+          SA=.next/standalone
+          rm -rf "$SA/.next/static" "$SA/public"
+          cp -r .next/static "$SA/.next/static"
+          cp -r public "$SA/public"
+          # Same guard as golive.sh: refuse to ship native modules not built for linux-x64.
+          BAD=$(find "$SA" -name "*.node" -not -path "*linux-x64*" || true)
+          if [ -n "$BAD" ]; then echo "❌ Native modules not built for linux-x64:"; echo "$BAD"; exit 1; fi
+          rm -f "$SA/.env.production"   # the server adds its own copy
+          echo "✅ Build checked."
+
+      - name: Set up SSH
+        if: env.MODE != 'dry-run'
+        env:
+          SSH_KEY: ${{ secrets.LUMIO_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.LUMIO_PROD_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          (umask 077; printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key; printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts)
+          echo "SSH_OPTS=-i $HOME/.ssh/deploy_key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
+
+      - name: Check the env secret still matches the server's .env.production
+        if: env.MODE != 'dry-run'
+        run: |
+          # Trailing newlines are ignored on both sides (secrets may not keep them).
+          LOCAL=$(printf '%s' "$(cat .env.production)" | sha256sum | cut -d' ' -f1)
+          REMOTE=$(ssh $SSH_OPTS "$HOST" "printf '%s' \"\$(cat $LIVE/.env.production)\" | sha256sum" | cut -d' ' -f1)
+          [ "$LOCAL" = "$REMOTE" ] || { echo "❌ LUMIO_ENV_PRODUCTION differs from the server's .env.production. Update the secret first."; exit 1; }
+          echo "✅ Env secret matches the server."
+
+      - name: Upload to staging
+        if: env.MODE != 'dry-run'
+        run: rsync -az --delete -e "ssh $SSH_OPTS" .next/standalone/ "$HOST:$STAGE/"
+
+      - name: Smoke-test the staged build on the spare port
+        if: env.MODE != 'dry-run'
+        run: |
+          IMG=$(cd public && ls *.png | head -1)
+          ssh $SSH_OPTS "$HOST" "set -e
+            cp $LIVE/.env.production $STAGE/.env.production
+            cd $STAGE
+            PORT=$SMOKE_PORT HOSTNAME=127.0.0.1 node server.js > /tmp/lumio-smoke.log 2>&1 &
+            PID=\$!
+            trap 'kill \$PID 2>/dev/null || true' EXIT
+            for i in \$(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:$SMOKE_PORT/ && break; sleep 1; done
+            PAGE=\$(curl -s -o /dev/null -w '%{http_code}' -L http://127.0.0.1:$SMOKE_PORT/)
+            IMGTYPE=\$(curl -s -o /dev/null -w '%{http_code} %{content_type}' 'http://127.0.0.1:$SMOKE_PORT/_next/image?url=%2F$IMG&w=64&q=75')
+            echo \"  page: \$PAGE   image: \$IMGTYPE\"
+            [ \"\$PAGE\" = 200 ] || { echo '❌ Page check failed'; tail -20 /tmp/lumio-smoke.log; exit 1; }
+            case \"\$IMGTYPE\" in 200\ image/*) ;; *) echo '❌ Image check failed (sharp?)'; tail -20 /tmp/lumio-smoke.log; exit 1;; esac"
+          echo "✅ Staged build passed the smoke test."
+
+      - name: Push the dev -> main merge
+        if: env.MODE == 'live'
+        run: git push origin HEAD:main
+
+      - name: Swap into live and restart
+        if: env.MODE == 'live'
+        run: |
+          ssh $SSH_OPTS "$HOST" "set -e
+            rsync -a --delete $STAGE/ $LIVE/.next/standalone/
+            git -C $LIVE pull --ff-only origin main
+            pm2 restart lumio --update-env
+            pm2 status"
+
+      - name: Check the live site
+        if: env.MODE == 'live'
+        run: |
+          for i in $(seq 1 15); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' -L "$SITE" || true)
+            [ "$CODE" = 200 ] && { echo "✅ Deploy complete: $SITE returned 200."; exit 0; }
+            sleep 2
+          done
+          echo "❌ $SITE returned $CODE after the restart. Check: ssh lumio-prod 'pm2 logs lumio --lines 50'"
+          exit 1
+
+      - name: Clean up secrets on the runner
+        if: always()
+        run: rm -f .env.production ~/.ssh/deploy_key
