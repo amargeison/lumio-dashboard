@@ -144,16 +144,17 @@ jobs:
             pm2 restart lumio --update-env
             pm2 status"
 
-      - name: Check the live site
+      # Cloudflare blocks GitHub's data-centre IPs and nginx only accepts Cloudflare,
+      # so a public check from the runner gets 403. Check the live app on the VPS
+      # itself (pass/fail); the public check is informational only.
+      - name: Check the live app
         if: env.MODE == 'live'
         run: |
-          for i in $(seq 1 15); do
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' -L "$SITE" || true)
-            [ "$CODE" = 200 ] && { echo "✅ Deploy complete: $SITE returned 200."; exit 0; }
-            sleep 2
-          done
-          echo "❌ $SITE returned $CODE after the restart. Check: ssh lumio-prod 'pm2 logs lumio --lines 50'"
-          exit 1
+          CODE=$(ssh $SSH_OPTS "$HOST" "for i in \$(seq 1 15); do C=\$(curl -s -o /dev/null -w '%{http_code}' -L http://127.0.0.1:3000/ || true); [ \"\$C\" = 200 ] && break; sleep 2; done; echo \$C")
+          [ "$CODE" = 200 ] || { echo "❌ Live app on :3000 returned $CODE after the restart. Check: ssh lumio-prod 'pm2 logs lumio --lines 50'"; exit 1; }
+          echo "✅ Deploy complete: live app returned 200."
+          PUB=$(curl -s -o /dev/null -w '%{http_code}' -L "$SITE" || true)
+          echo "ℹ️  $SITE from the runner: $PUB (403 is expected: Cloudflare blocks GitHub's IPs)"
 
       - name: Clean up secrets on the runner
         if: always()
