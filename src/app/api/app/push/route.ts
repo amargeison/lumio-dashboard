@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic'
 // The iPhone app's notifications: which phone to send them to.
 //
 //   GET                  → { signedIn }    the app asks before offering notifications
-//   POST   { token }     → this phone now gets notifications for the signed-in account
+//   POST   { token, app? } → this phone now gets notifications for the signed-in account,
+//                           from that app: 'coach' (Lumio Tennis Coach, the default) or
+//                           'impact' (Lumio Impact). Apple only delivers under the app's own id.
 //   DELETE { token }     → this phone gets nothing (the app calls it on the sign-in page)
 //
 // The token is Apple's address for the phone. It is not a password: it cannot
@@ -42,15 +44,16 @@ export async function POST(req: NextRequest) {
   if (!u) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 })
   const limit = rateLimit(`app-push:${u.id}`, 20, 60 * 60_000)
   if (!limit.ok) return NextResponse.json({ error: 'Too many tries.' }, { status: 429 })
-  const b = (await req.json().catch(() => ({}))) as { token?: unknown; appVersion?: unknown }
+  const b = (await req.json().catch(() => ({}))) as { token?: unknown; appVersion?: unknown; app?: unknown }
   const token = String(b.token || '').trim()
   if (!TOKEN_RE.test(token)) return NextResponse.json({ error: 'That is not a device token.' }, { status: 400 })
   const appVersion = typeof b.appVersion === 'string' ? b.appVersion.slice(0, 40) : null
+  const app = b.app === 'impact' ? 'impact' : 'coach'
   const now = new Date().toISOString()
   // Upsert on the token: a phone that changes hands (sign out, sign in as
   // someone else) moves to the new account, and the old one stops getting it.
   const { error } = await admin().from('lumio_push_devices').upsert({
-    token, user_id: u.id, email: u.email, platform: 'ios', app_version: appVersion, last_seen_at: now, disabled_at: null,
+    token, user_id: u.id, email: u.email, platform: 'ios', app, app_version: appVersion, last_seen_at: now, disabled_at: null,
   }, { onConflict: 'token' })
   if (error) { console.error('[app/push] save', error.message); return NextResponse.json({ error: 'Could not save.' }, { status: 500 }) }
   return NextResponse.json({ ok: true })

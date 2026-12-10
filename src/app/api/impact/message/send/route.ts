@@ -9,6 +9,7 @@ import { smsOn, type ImpactOrgSettings } from '@/lib/impact/org'
 import { UNSUB_LABEL } from '@/lib/impact/newsletter'
 import type { Purpose } from '@/lib/impact/comms-consent'
 import { isTestAddress } from '@/lib/impact/comms-consent'
+import { familyPush, messagePushKind, pushDb, pushToFamilies } from '@/lib/impact/push'
 
 export const runtime = 'nodejs'
 
@@ -323,6 +324,15 @@ export async function POST(req: NextRequest) {
   const status = okCount === 0 ? 'failed' : okCount === results.length ? 'sent' : 'partial'
   // Counts and ids only: no addresses, names or message text in the server log.
   console.log('[impact/message/send]', JSON.stringify({ hq: hqId, org: org.slug, status, channels, families: targets.length, sent: count('sent'), filed: count('filed'), refused: count('refused'), failed: count('failed'), logged }))
+
+  // The Lumio Impact app: a notification WITH the message, to families who ticked app
+  // notifications (impact/push.ts). Never for a mail-out to a group. Not awaited: the
+  // send has happened, a slow push mustn't hold the answer up.
+  const pushKind = messagePushKind(purpose, reason, targets.length)
+  if (pushKind) {
+    const reached = targets.filter(t => t.family && results.some(r => r.i === t.i && r.ok)).map(t => t.family!.id)
+    if (reached.length) void pushToFamilies(pushDb(), hqId, reached, familyPush(pushKind, orgName, String(org.slug ?? ''), body))
+  }
 
   return NextResponse.json({ status, logged, results: results.map(({ providerId: _providerId, ...r }) => r) })
 }

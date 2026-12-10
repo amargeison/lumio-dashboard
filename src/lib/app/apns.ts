@@ -25,6 +25,11 @@ export const APP_BUNDLE_ID = process.env.APNS_BUNDLE_ID || 'com.lumiosports.tenn
 /** Lumio Impact's iPhone app (registered under the same Apple team). */
 export const IMPACT_BUNDLE_ID = process.env.APNS_IMPACT_BUNDLE_ID || 'com.lumiosports.impact'
 
+/** Which of our apps a phone's token belongs to (lumio_push_devices.app, migration 250). */
+export type PushApp = 'coach' | 'impact'
+/** Apple delivers only under the bundle id of the app that registered the token. One APNs key serves both apps. */
+export const topicFor = (app: PushApp | null | undefined) => (app === 'impact' ? IMPACT_BUNDLE_ID : APP_BUNDLE_ID)
+
 export function apnsConfigured(): boolean {
   return !!(process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID && process.env.APNS_PRIVATE_KEY)
 }
@@ -69,7 +74,7 @@ function session(env: ApnsEnv): http2.ClientHttp2Session {
 }
 
 /** Sends one notification to one phone. Never throws. */
-export function sendApns(token: string, payload: object, env: ApnsEnv): Promise<ApnsResult> {
+export function sendApns(token: string, payload: object, env: ApnsEnv, topic: string = APP_BUNDLE_ID): Promise<ApnsResult> {
   return new Promise(resolve => {
     let done = false
     const finish = (r: ApnsResult) => { if (!done) { done = true; resolve(r) } }
@@ -78,7 +83,7 @@ export function sendApns(token: string, payload: object, env: ApnsEnv): Promise<
         ':method': 'POST',
         ':path': `/3/device/${token}`,
         authorization: `bearer ${providerToken()}`,
-        'apns-topic': APP_BUNDLE_ID,
+        'apns-topic': topic,
         'apns-push-type': 'alert',
         'apns-priority': '10',
         'content-type': 'application/json',

@@ -6,11 +6,11 @@
 // long, and does nothing at all until the APNs key is set on the server.
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { apnsConfigured, sendApns, type ApnsEnv } from './apns'
+import { apnsConfigured, sendApns, topicFor, type ApnsEnv, type PushApp } from './apns'
 
 export type PushMessage = { title?: string; body: string; url?: string; thread?: string }
 
-type Device = { id: string; token: string; apns_env: ApnsEnv | null }
+type Device = { id: string; token: string; apns_env: ApnsEnv | null; app?: PushApp | null }
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s)
 
@@ -38,7 +38,7 @@ async function deliver(db: SupabaseClient, devices: Device[], m: PushMessage): P
     let worked: ApnsEnv | null = null
     let dead = false
     for (const env of tries) {
-      const r = await sendApns(d.token, payload, env)
+      const r = await sendApns(d.token, payload, env, topicFor(d.app))
       if (r.ok) { worked = env; break }
       if (r.status === 410 || r.reason === 'Unregistered') { dead = true; break }
       // Wrong service or a bad token: try the other service; only when the
@@ -59,22 +59,22 @@ function quickly<T>(p: Promise<T>, fallback: T, ms = 5000): Promise<T> {
   return Promise.race([p.catch(() => fallback), new Promise<T>(r => setTimeout(() => r(fallback), ms))])
 }
 
-/** Everyone signed in to these accounts (a coach, on each of their phones). */
-export async function pushToUsers(db: SupabaseClient, userIds: string[], m: PushMessage): Promise<number> {
+/** Everyone signed in to these accounts (a coach, on each of their phones), in one of our apps (Tennis Coach unless said). */
+export async function pushToUsers(db: SupabaseClient, userIds: string[], m: PushMessage, app: PushApp = 'coach'): Promise<number> {
   const ids = Array.from(new Set(userIds.filter(Boolean)))
   if (!ids.length || !apnsConfigured()) return 0
   return quickly((async () => {
-    const { data } = await db.from('lumio_push_devices').select('id, token, apns_env').in('user_id', ids).is('disabled_at', null).limit(40)
+    const { data } = await db.from('lumio_push_devices').select('id, token, apns_env, app').in('user_id', ids).eq('app', app).is('disabled_at', null).limit(40)
     return deliver(db, (data || []) as Device[], m)
   })(), 0)
 }
 
-/** Whoever is signed in to the app with this email: the family a coach is emailing. */
-export async function pushToEmail(db: SupabaseClient, email: string, m: PushMessage): Promise<number> {
+/** Whoever is signed in to the app with this email: the family a coach is emailing. Tennis Coach unless said. */
+export async function pushToEmail(db: SupabaseClient, email: string, m: PushMessage, app: PushApp = 'coach'): Promise<number> {
   const e = String(email || '').trim().toLowerCase()
   if (!e || !apnsConfigured()) return 0
   return quickly((async () => {
-    const { data } = await db.from('lumio_push_devices').select('id, token, apns_env').eq('email', e).is('disabled_at', null).limit(20)
+    const { data } = await db.from('lumio_push_devices').select('id, token, apns_env, app').eq('email', e).eq('app', app).is('disabled_at', null).limit(20)
     return deliver(db, (data || []) as Device[], m)
   })(), 0)
 }

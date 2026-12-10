@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { impactContext, noStore, failed } from '@/lib/app/impact-context'
 import { bodyOf } from '@/lib/app/impact-context'
 import { messageText } from '@/lib/impact/app-access'
-import { parentReply } from '@/lib/impact/member-actions'
+import { loadParentHome, parentReply } from '@/lib/impact/member-actions'
+import { brandFor } from '@/lib/impact/org'
+import { pushDb, pushToHq } from '@/lib/impact/push'
 
 export const runtime = 'nodejs'
 
@@ -17,6 +19,11 @@ export async function POST(req: NextRequest) {
   if (!text) return NextResponse.json({ error: 'Write a message first (up to 4,000 characters).' }, { status: 400, ...noStore })
   try {
     await parentReply(g.db, g.familyId!, text)
+    // HQ's phones: a family has written in (not awaited; the message is already in the Inbox).
+    void (async () => {
+      const home = await loadParentHome(g.db, g.familyId!).catch(() => null)
+      await pushToHq(pushDb(), g.hqId, { title: `${brandFor(g.slug, g.settings).org} inbox`, body: `${home?.guardian_name ?? 'A family'}: ${text}`, url: `/impact/${g.slug}#inbox`, thread: `impact-hq:${g.slug}` })
+    })()
     return NextResponse.json({ ok: true }, noStore)
   } catch (e) { return failed(e, 'That didn’t send. Please try again.') }
 }

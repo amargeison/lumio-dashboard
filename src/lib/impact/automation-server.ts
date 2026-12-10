@@ -20,6 +20,7 @@ import { brandFor } from './org'
 import { emailBrandFor } from './email-brand-server'
 import type { EmailBrand } from './email-brand'
 import type { AudienceFamily } from './audiences'
+import { familyPush, pushToFamilies } from './push'
 import { cleanVenueRow } from './session-time'
 
 export async function loadAutomations(db: SupabaseClient, hqId: string): Promise<AutomationRow[]> {
@@ -129,6 +130,8 @@ export async function runAutomations(service: SupabaseClient, org: OrgRow, opts:
     }).select('id').single()
     await service.from('impact_automation_sends').update({ status: ok ? 'sent' : 'failed', message_id: msg?.id ?? null, detail: ok ? null : ('error' in res ? res.error.slice(0, 300) : 'No id came back') }).eq('id', claim.id).eq('hq_id', org.hq_id)
     if (ok) sent++; else failed++
+    // The Lumio Impact app: the reminder on their phone too, if they ticked app notifications.
+    if (ok && c.kind === 'session_reminder') void pushToFamilies(service, org.hq_id, [f.id], familyPush('reminder', brand.org, org.slug, c.subject))
   }
   return { sent, failed, skipped: sel.skipped.length, waiting: sel.waiting.length + Math.max(0, sel.send.length - max) }
 }
