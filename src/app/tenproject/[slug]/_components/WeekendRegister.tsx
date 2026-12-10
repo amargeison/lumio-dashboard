@@ -18,27 +18,20 @@
 //     changes that family here: HQ checks any new children.
 //   · A coach can change it up to 7 days later; every change is logged with who and when.
 
-import { venuePlace, type VenuePlaceParts } from '@/lib/impact/venue-place'
+import { venuePlace } from '@/lib/impact/venue-place'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { createBrowserClient } from '@supabase/ssr'
 import { Check, X, UserPlus, Hand, Search, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
 import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import { formField, formLabel, buttonPrimary, buttonSecondary } from './ui'
-import { formatDayTime, cleanDayTime, recentSessionDates as recentDates, nextSessionDates as nextDates, ukToday as ukTodayIso } from '@/lib/impact/session-time'
-
-const cleanVenue = (v: { session_day: string | null; session_time: string | null }) => { const c = cleanDayTime(v.session_day, v.session_time); return { session_day: c.day || null, session_time: c.time || null } }
+import { formatDayTime, recentSessionDates as recentDates, nextSessionDates as nextDates, ukToday as ukTodayIso } from '@/lib/impact/session-time'
+import { loadVenuePlace, loadWeekendRegister, loadWeekendVenues, registerChildDetails, weekendMark, weekendWalkIn, type ChildDetails, type RegFamily, type SpareFamily, type WalkInResult, type WeekendRegisterData as Register, type WeekendVenueRow as VenueRow } from '@/lib/impact/weekend-actions'
 import { useImpact } from './ImpactDataContext'
 import { currentHq } from '@/lib/impact/org-scope'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const GREEN = '#187A3C'
 
-interface RegChild { id: string; name: string; year_group: string | null; medical_notes: string | null; send: boolean | null; photo_consent: boolean; present: boolean | null; says_here: boolean }
-interface RegFamily { id: string; guardian_name: string; phone: string | null; emergency_contact: string | null; here_at: string | null; children: RegChild[] }
-interface SpareChild { id: string; name: string; year_group: string | null; present: boolean | null }
-interface SpareFamily { id: string; guardian_name: string; children: SpareChild[] }
-interface Register { session_id: string; date: string; editable: boolean; ends: string | null; venue: { id: string; name: string; day: string | null; time: string | null }; families: RegFamily[]; unplaced?: SpareFamily[] }
-interface ChildDetails { id: string; medical_notes: string | null; send: boolean | null; photo_consent: boolean; emergency_contact: string | null }
 
 const niceDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
 const clock = (t: string) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })
@@ -59,20 +52,14 @@ export default function WeekendRegister({ venueId, date, onClose }: { venueId: s
   useEffect(() => {
     let stop = false
     ;(async () => {
-      const db = sb()
-      const { data } = await db.from('tp_venues').select('address, town, postcode').eq('id', venueId).maybeSingle()
-      let row = data as VenuePlaceParts | null
-      if (!row) {
-        const { data: vs } = await db.rpc('impact_weekend_venues')
-        row = ((vs ?? []) as (VenuePlaceParts & { id: string })[]).find(v => v.id === venueId) ?? null
-      }
+      const row = await loadVenuePlace(sb(), venueId)
       if (!stop) setPlace(venuePlace(row))
     })()
     return () => { stop = true }
   }, [venueId])
 
   const load = useCallback(async () => {
-    const { data, error } = await sb().rpc('impact_weekend_register', { p_venue: venueId, p_date: date })
+    const { data, error } = await loadWeekendRegister(sb(), venueId, date)
     if (error) { setErr(friendly(error.message)); return }
     setErr(null); setReg(data as Register)
   }, [venueId, date])
@@ -84,7 +71,7 @@ export default function WeekendRegister({ venueId, date, onClose }: { venueId: s
   async function mark(childId: string, present: boolean) {
     if (!reg) return
     setBusy(childId)
-    const { error } = await sb().rpc('impact_weekend_mark', { p_session: reg.session_id, p_child: childId, p_present: present })
+    const { error } = await weekendMark(sb(), reg.session_id, childId, present)
     setBusy(null)
     if (error) { setErr(friendly(error.message)); return }
     setChanged(true)
@@ -212,14 +199,14 @@ function Unplaced({ sessionId, families, editable, search, onPresent, onError }:
   async function openChild(id: string) {
     if (details[id]) { setDetails(d => { const n = { ...d }; delete n[id]; return n }); return }
     setBusy(id)
-    const { data, error } = await sb().rpc('impact_register_child', { p_session: sessionId, p_child: id })
+    const { data, error } = await registerChildDetails(sb(), sessionId, id)
     setBusy(null)
     if (error) { onError(friendly(error.message)); return }
     setDetails(d => ({ ...d, [id]: data as ChildDetails }))
   }
   async function present(id: string) {
     setBusy(id)
-    const { error } = await sb().rpc('impact_weekend_mark', { p_session: sessionId, p_child: id, p_present: true })
+    const { error } = await weekendMark(sb(), sessionId, id, true)
     setBusy(null)
     if (error) { onError(friendly(error.message)); return }
     await onPresent()
@@ -284,10 +271,10 @@ function WalkIn({ sessionId, onDone }: { sessionId: string; onDone: (message: st
 
   async function save() {
     setBusy(true); setErr(null)
-    const { data, error } = await sb().rpc('impact_weekend_walk_in', { p_session: sessionId, p_guardian: guardian, p_email: email, p_children: kids.map(k => k.trim()).filter(Boolean) })
+    const { data, error } = await weekendWalkIn(sb(), sessionId, guardian, email, kids)
     setBusy(false)
     if (error) { setErr(friendly(error.message)); return }
-    const r = data as { matched: boolean; children?: { id: string; first_name: string }[]; pending?: number; children_added?: number }
+    const r = data as WalkInResult
     if (!r.matched) { onDone(`Saved. ${r.children_added} ${r.children_added === 1 ? 'child is' : 'children are'} marked present, with consent recorded as given in person today.`); return }
     setMatched({ children: r.children ?? [], pending: r.pending ?? 0 })
   }
@@ -325,8 +312,6 @@ function WalkIn({ sessionId, onDone }: { sessionId: string; onDone: (message: st
 
 // ── The weekend sessions list (Coach view and the coach's app; HQ sees every venue) ──
 
-interface VenueRow { id: string; name: string; session_day: string | null; session_time: string | null; session_minutes: number | null; status: string; address: string | null; town?: string | null; postcode: string | null }
-
 /** A coach's weekend venues (or, for HQ, all of them): today's register, the last 7 days', and what's next. */
 export function LiveWeekendSessions({ compact }: { compact?: boolean }) {
   const ctx = useImpact()
@@ -340,25 +325,12 @@ export function LiveWeekendSessions({ compact }: { compact?: boolean }) {
     let stop = false
     ;(async () => {
       const db = sb()
-      if (coach) {
-        // A coach can't read venue rows (they hold HQ's notes): their venues come from impact_weekend_venues (246).
-        const { data, error } = await db.rpc('impact_weekend_venues', { p_hq: coach.hqId })
-        if (stop) return
-        if (error) { setErr('Your venues couldn’t be loaded.'); return }
-        const mine = ((data ?? []) as (VenueRow & { as: string; no_session: string[] })[]).filter(v => v.as === 'coach')
-        setVenues(mine.map(r => ({ ...r, ...cleanVenue(r) })))
-        setOff(new Set(mine.flatMap(v => v.no_session.map(d => `${v.id}|${d}`))))
-        return
-      }
-      const hq = await currentHq(db)
-      const [{ data: v, error }, { data: x }] = await Promise.all([
-        db.from('tp_venues').select('id, name, session_day, session_time, session_minutes, status, address, town, postcode').eq('hq_id', hq).order('name'),
-        db.from('tp_venue_exceptions').select('venue_id, on_date').eq('hq_id', hq),
-      ])
+      // A coach can't read venue rows (they hold HQ's notes): their venues come from impact_weekend_venues (246).
+      const got = coach ? await loadWeekendVenues(db, coach.hqId, true) : await loadWeekendVenues(db, await currentHq(db), false)
       if (stop) return
-      if (error) { setErr('Your venues couldn’t be loaded.'); return }
-      setVenues(((v ?? []) as VenueRow[]).map(r => ({ ...r, ...cleanVenue(r) })))
-      setOff(new Set((x ?? []).map(e => `${e.venue_id}|${e.on_date}`)))
+      if ('error' in got) { setErr(got.error); return }
+      setVenues(got.venues)
+      setOff(got.off)
     })()
     return () => { stop = true }
   }, [coach])

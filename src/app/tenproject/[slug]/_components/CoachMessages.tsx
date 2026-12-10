@@ -11,10 +11,11 @@ import { Mail, MessageSquare, Smartphone, Send } from 'lucide-react'
 import { Card, SectionTitle, EmptyState } from './ui'
 import { TP_DARK } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
+import { loadCoachThreadMessages, loadCoachThreads, type CoachMessage } from '@/lib/impact/thread-actions'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const ICON = { email: Mail, sms: Smartphone, app: MessageSquare } as const
-interface Msg { id: string; thread_key: string; family_id: string | null; channel: 'email' | 'sms' | 'app'; direction: 'in' | 'out'; body: string; subject: string | null; created_at: string }
+type Msg = CoachMessage
 
 export function CoachMessages() {
   const { coach } = useImpact()
@@ -25,14 +26,11 @@ export function CoachMessages() {
     if (!coach) return
     (async () => {
       const db = sb()
-      const { data: t, error: e1 } = await db.from('impact_threads').select('thread_key, family_id, closed_at').eq('hq_id', coach.hqId).eq('assigned_staff_id', coach.staffId)
-      if (e1) throw new Error(e1.message)
-      setThreads(t ?? [])
-      const keys = (t ?? []).map(x => x.thread_key)
+      const t = await loadCoachThreads(db, coach.hqId, coach.staffId)
+      setThreads(t)
+      const keys = t.map(x => x.thread_key)
       if (!keys.length) return
-      const { data: m, error: e2 } = await db.from('impact_messages').select('id, thread_key, family_id, channel, direction, body, subject, created_at').eq('hq_id', coach.hqId).in('thread_key', keys).order('created_at').limit(1000)
-      if (e2) throw new Error(e2.message)
-      setMsgs((m ?? []) as Msg[])
+      setMsgs(await loadCoachThreadMessages(db, coach.hqId, keys))
     })().catch(e => setError(e instanceof Error ? e.message : 'Couldn’t load messages.'))
   }, [coach])
 

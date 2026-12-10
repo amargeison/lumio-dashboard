@@ -21,14 +21,11 @@ import { currentHq, impactFetch } from '@/lib/impact/org-scope'
 import { NewslettersTab, type CampaignListRow } from './NewslettersTab'
 import { AutomationsTab } from './AutomationsTab'
 import type { Audience } from '@/lib/impact/audiences'
+import { inboxMessages, inboxThreads, markThreadRead, newsletterList, saveThread as saveThreadRow, unreadCount, type MessageRow, type ThreadRow } from '@/lib/impact/thread-actions'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 
-export interface MessageRow {
-  id: string; thread_key: string; family_id: string | null; channel: 'email' | 'sms' | 'app'; direction: 'in' | 'out'
-  subject: string | null; body: string; status: string; detail: string | null; created_at: string; read_at: string | null; from_address: string | null
-}
-interface ThreadRow { thread_key: string; family_id: string | null; assigned_staff_id: string | null; closed_at: string | null }
+export type { MessageRow }
 
 type Sub = 'inbox' | 'newsletters' | 'automations' | 'audiences'
 const CH_ICON = { email: Mail, sms: Smartphone, app: MessageSquare } as const
@@ -43,8 +40,8 @@ export function useCommsUnread(enabled: boolean): number {
     const load = async () => {
       try {
         const db = sb(); const hq = await currentHq(db)
-        const { count } = await db.from('impact_messages').select('id', { count: 'exact', head: true }).eq('hq_id', hq).eq('direction', 'in').is('read_at', null)
-        if (!stop) setN(count ?? 0)
+        const count = await unreadCount(db, hq)
+        if (!stop) setN(count)
       } catch { /* the badge just stays as it was */ }
     }
     load()
@@ -71,9 +68,9 @@ export function LiveComms({ initialSub }: { initialSub?: Sub } = {}) {
     try {
       const db = sb(); const hq = await currentHq(db)
       const [m, t, c] = await Promise.all([
-        db.from('impact_messages').select('id, thread_key, family_id, channel, direction, subject, body, status, detail, created_at, read_at, from_address').eq('hq_id', hq).order('created_at', { ascending: false }).limit(1500),
-        db.from('impact_threads').select('thread_key, family_id, assigned_staff_id, closed_at').eq('hq_id', hq),
-        db.from('impact_campaigns').select('id, name, status, subject, preheader, sections, audience, scheduled_at, sent_at, counts, error, created_at, updated_at, layout, content').eq('hq_id', hq).eq('kind', 'newsletter').order('created_at', { ascending: false }).limit(200),
+        inboxMessages(db, hq),
+        inboxThreads(db, hq),
+        newsletterList(db, hq),
       ])
       if (m.error || t.error || c.error) throw new Error((m.error ?? t.error ?? c.error)!.message)
       setMessages((m.data ?? []) as MessageRow[]); setThreads((t.data ?? []) as ThreadRow[]); setCampaigns((c.data ?? []) as CampaignListRow[]); setError('')
@@ -188,7 +185,7 @@ function ThreadView({ threadKey, name, messages, thread, staff, onBack, onChange
     if (!messages.some(m => m.direction === 'in' && !m.read_at)) return
     (async () => {
       const db = sb(); const hq = await currentHq(db)
-      await db.from('impact_messages').update({ read_at: new Date().toISOString() }).eq('hq_id', hq).eq('thread_key', threadKey).eq('direction', 'in').is('read_at', null)
+      await markThreadRead(db, hq, threadKey)
       window.dispatchEvent(new Event('impact-comms-read'))
       onChange()
     })().catch(() => {})
@@ -199,7 +196,7 @@ function ThreadView({ threadKey, name, messages, thread, staff, onBack, onChange
     setBusy(true); setNote(null)
     try {
       const db = sb(); const hq = await currentHq(db)
-      const { error } = await db.from('impact_threads').upsert({ hq_id: hq, thread_key: threadKey, family_id: familyId, ...patch, updated_at: new Date().toISOString() }, { onConflict: 'hq_id,thread_key' })
+      const { error } = await saveThreadRow(db, hq, threadKey, familyId, patch)
       if (error) throw new Error(error.message)
       setNote({ ok: true, text: done }); onChange()
     } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : 'Couldn’t save.' }) } finally { setBusy(false) }

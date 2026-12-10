@@ -41,17 +41,19 @@ test('2. the venue town, everywhere the address or postcode shows', () => {
   assert.equal(venuePlace({ address: 'A', town: 'B', postcode: 'C' }, ' · '), 'A · B · C')
   assert.equal(venueNameTown('Fernhollow Park', { town: 'Hartley', postcode: 'ht1 2ab' }), 'Fernhollow Park, Hartley, HT1 2AB')
   // The sign-up page, its confirmation, the newsletter AI's venue list and the register read the town.
-  for (const f of ['src/lib/impact/join-page.ts', 'src/app/api/impact/join/[slug]/route.ts', 'src/lib/impact/comms-server.ts', C + 'WeekendRegister.tsx'])
+  // The register's queries live in weekend-actions.ts (shared with the iPhone app).
+  for (const f of ['src/lib/impact/join-page.ts', 'src/app/api/impact/join/[slug]/route.ts', 'src/lib/impact/comms-server.ts', 'src/lib/impact/weekend-actions.ts'])
     assert.match(src(f), /address, town, postcode/, f)
   for (const f of ['VenuesTab.tsx', 'RegisterViews.tsx', 'CommunityTab.tsx', 'WeekendRegister.tsx', 'ParentWeekend.tsx', 'ParentApp.tsx'])
     assert.match(src(C + f), /venuePlace\(/, f)
   assert.match(src('src/lib/impact/weekly.ts'), /venuePlace\(\{ town: l\.town, postcode: l\.postcode \}\)/)
   // The register screen's header: from tp_venues (HQ) or impact_weekend_venues (a coach), as the RPC has no address.
   const reg = src(C + 'WeekendRegister.tsx')
-  assert.match(reg, /select\('address, town, postcode'\)\.eq\('id', venueId\)/)
+  assert.match(src('src/lib/impact/weekend-actions.ts'), /select\('address, town, postcode'\)\.eq\('id', venueId\)/)
+  assert.match(reg, /loadVenuePlace\(/)
   assert.match(reg, /\{place && <div/)
   // The family app takes the town from impact_weekend_venues (237's impact_parent_weekend has none).
-  assert.match(src(C + 'ParentWeekend.tsx'), /town: v\?\.town \?\? null/)
+  assert.match(src('src/lib/impact/weekend-actions.ts'), /town: v\?\.town \?\? null/)
 })
 
 test('3. family app session times: "Sat 12 Dec, 10:00–11:00" from either format', () => {

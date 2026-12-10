@@ -14,7 +14,7 @@ import type { CoachContext, ImpactCpd, ImpactDataset, ImpactPortalContext, Paren
 import { EMPTY_IMPACT_COPY, EMPTY_IMPACT_DATA, mapLiveRows, buildCohorts } from './live-context'
 import { loadPacks } from './pack-actions'
 import { isoToday, staffCertificates } from './compliance'
-import { ageFrom, coachPayments, coachRows, loadCoachHome, loadFamilyBooklet, loadParentHome, markAttendance, saveBookletNote, saveFamilyScorecard, saveParentDetails, type ParentDetails } from './member-actions'
+import { ageFrom, coachPayments, coachRows, loadCoachHome, loadFamilyBooklet, loadParentHome, loadParentMessages, markAttendance, parentReply, saveBookletNote, saveFamilyScorecard, saveParentDetails, type ParentDetails } from './member-actions'
 import type { MemberRole } from './members'
 import { resolvePortal } from './portal-access'
 import { setActingHq } from './org-scope'
@@ -107,7 +107,7 @@ export function useLiveImpact(slug: string, enabled: boolean): LiveImpactState {
               const [home, attendance, messages, packData, familyBooklet] = await Promise.all([
                 loadParentHome(supabase, familyId),
                 supabase.from('tp_attendance').select('session_id, child_id, present').eq('hq_id', hqId),
-                supabase.from('impact_messages').select('id, subject, body, created_at, direction, channel').eq('hq_id', hqId).eq('family_id', familyId).order('created_at', { ascending: false }).limit(80),
+                loadParentMessages(supabase, hqId, familyId),
                 loadPacks(supabase, hqId),
                 loadFamilyBooklet(supabase, familyId),
               ])
@@ -134,8 +134,7 @@ export function useLiveImpact(slug: string, enabled: boolean): LiveImpactState {
                   saveNote: (childId, week, text) => saveBookletNote(supabase, hqId, familyId, childId, week, text),
                   saveScorecard: s => saveFamilyScorecard(supabase, hqId, familyId, s),
                   reply: async (body: string) => {
-                    const { error } = await supabase.rpc('impact_parent_reply', { p_family: familyId, p_body: body })
-                    if (error) throw new Error(error.message)
+                    await parentReply(supabase, familyId, body)
                     reload()
                   },
                 })

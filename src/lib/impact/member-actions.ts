@@ -101,6 +101,24 @@ export async function saveParentDetails(db: SupabaseClient, familyId: string, d:
   if (error) throw new Error('Your details could not be saved.')
 }
 
+/** The family's messages at this org: the org's emails and app messages, and their own replies. Newest first. */
+export const loadParentMessages = (db: SupabaseClient, hqId: string, familyId: string) =>
+  db.from('impact_messages').select('id, subject, body, created_at, direction, channel').eq('hq_id', hqId).eq('family_id', familyId).order('created_at', { ascending: false }).limit(80)
+
+/** A parent's message to the org (into its Inbox). */
+export async function parentReply(db: SupabaseClient, familyId: string, body: string) {
+  const { error } = await db.rpc('impact_parent_reply', { p_family: familyId, p_body: body })
+  if (error) throw new Error(error.message)
+}
+
+export interface ConsentRow { unsubscribed_at: string | null; marketing_unsubscribed_at: string | null; opt_in_email: boolean; email_opt_in_at: string | null; email_opt_in_source: string | null; data_consent_self_at: string | null; health_consent_at: string | null }
+
+/** The family's own consent record (247): what they agreed to and when, and how they've opted out. */
+export async function loadParentConsents(db: SupabaseClient): Promise<ConsentRow | null> {
+  const { data } = await db.rpc('impact_parent_consents')
+  return ((data ?? []) as ConsentRow[])[0] ?? null
+}
+
 export interface BookletNote { child_id: string; week: number; text: string }
 export interface FamilyScorecard { player_a: string; player_b: string; games: { a: number | null; b: number | null }[] }
 
