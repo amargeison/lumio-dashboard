@@ -28,11 +28,16 @@ critical workflow rules.
 - Deploys go through the GitHub Actions workflow `.github/workflows/deploy-lumio.yml` ONLY, in order: dry-run → stage → live
   - `gh workflow run deploy-lumio.yml -R amargeison/lumio-dashboard --ref main -f mode=dry-run`
   - `... -f mode=stage` (uploads to lumio-release + smoke test on port 3090; live untouched)
-  - `... -f mode=live` (pushes dev→main merge, swaps into live, restarts PM2, checks lumiosports.com)
+  - `... -f mode=live` (pushes dev→main merge, swaps into live, restarts PM2, checks the app on the VPS over SSH — a public check from GitHub gets 403 from Cloudflare)
 - **NEVER build locally** on the dev laptop (low memory): no `npm run build`, no `npm run golive`, no `scripts/golive.sh`, no `deploy.sh`, no `npm run golive:vps-build`. The workflow's dry-run is the build check.
 - Never reference Vercel — this project deploys to VPS
 - Always wait for explicit "deploy" instruction before running `mode=live`; pushing to dev ≠ deploying to live
 - If `.env.production` on the VPS changes, update the `LUMIO_ENV_PRODUCTION` secret — stage/live refuse to run if they differ
+
+### main always matches live
+- **Every change goes through git first.** Never edit, copy or upload files on lumio-prod directly (no `scp`/`rsync`/editor on `~/apps/lumio`, `lumio-release` or `lumio-build`), and never deploy from anywhere except the `deploy-lumio.yml` workflow.
+- On 10 Dec 2026 AccaTap's live code (same server) was found to have ~2,000 lines that had never been committed; a deploy from git would have wiped them. That must not happen here.
+- Before a live deploy, check the server's checkout: `ssh lumio-prod 'cd ~/apps/lumio && git fetch -q origin main && git status --short --untracked-files=no && git merge-base --is-ancestor HEAD origin/main && echo OK'`. Any modified file, or a HEAD that isn't in main's history, means live differs from git: STOP and report it before deploying.
 
 ### Migrations
 - A migration file is never edited after it has been applied; follow-ups go in the next number.
