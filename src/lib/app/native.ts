@@ -18,16 +18,23 @@ function cap(): CapacitorGlobal | null {
 }
 
 /**
- * True inside the App Store app, false in any browser (including a home-screen
- * web app). Two versions of the app exist: the first wraps the whole site
- * (window.Capacitor), the native Swift app shows some pages in a web view and
- * says so in its user agent.
+ * True inside one of our App Store apps, false in any browser (including a home-screen
+ * web app). Lumio Tennis Coach has two versions: the first wraps the whole site
+ * (window.Capacitor), the native Swift app shows some pages in a web view and says so in
+ * its user agent ("LumioTennisCoachApp/2.0 Native"). Lumio Impact's app does the same
+ * ("LumioImpactApp/1.0 Native").
  */
+export const NATIVE_UA = /Lumio(?:TennisCoach|Impact)App\//
 export function isNativeApp(): boolean {
   try {
     if (cap()?.isNativePlatform?.()) return true
-    return typeof navigator !== 'undefined' && /LumioTennisCoachApp\//.test(navigator.userAgent)
+    return typeof navigator !== 'undefined' && NATIVE_UA.test(navigator.userAgent)
   } catch { return false }
+}
+
+/** True inside the Lumio Impact app only. */
+export function isImpactApp(): boolean {
+  try { return typeof navigator !== 'undefined' && /LumioImpactApp\//.test(navigator.userAgent) } catch { return false }
 }
 
 /** One of the shell's plugins, or null in a browser or an older app version without it. */

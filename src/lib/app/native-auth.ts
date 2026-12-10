@@ -53,6 +53,14 @@ export function toNative(s: RawSession | null | undefined): NativeSession | null
   return { accessToken: s.access_token, refreshToken: s.refresh_token, expiresAt, user: { id: s.user.id, email: s.user.email ?? null } }
 }
 
+/**
+ * The sport an invited member's sign-in code is for: 'impact' for a Lumio Impact member,
+ * otherwise Tennis Coach ('coach'). identify-user says which; send-otp and verify-otp only
+ * accept an Impact member's code under 'impact', so the app must pass it on as the
+ * website's sign-in does.
+ */
+export const memberSport = (sport: unknown): 'impact' | 'coach' => (sport === 'impact' ? 'impact' : 'coach')
+
 // ── Opening a web page inside the app, already signed in ──────────────────
 // A link that lasts one minute and works once: it names the account and the
 // page, signed with the server's own secret, so it cannot be made up or pointed

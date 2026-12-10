@@ -1,9 +1,14 @@
 import { NextResponse } from 'next/server'
-import { APP_BUNDLE_ID } from '@/lib/app/apns'
+import { APP_BUNDLE_ID, IMPACT_BUNDLE_ID } from '@/lib/app/apns'
 
-// Tells iPhones which www.lumiosports.com links open in the Lumio Tennis Coach
-// app when it is installed (Apple fetches this file; it must not redirect).
-// Without the app, the same links open in Safari exactly as before.
+// Tells iPhones which www.lumiosports.com links open in one of our apps when it is
+// installed (Apple fetches this file; it must not redirect). Without the app, the same
+// links open in Safari exactly as before.
+//   Lumio Tennis Coach: /app, /portal, lesson and group answers, a coach's portal.
+//   Lumio Impact:       an org's portal, /impact/<slug>. Not the demo, not the public
+//                       sign-up page a venue poster's QR opens (/impact/<slug>/join),
+//                       not the website editor or the manifest.
+// The two lists never overlap, so a link only ever belongs to one app.
 //
 // Needs APPLE_TEAM_ID (or APNS_TEAM_ID) on the server; until then: not found.
 
@@ -26,6 +31,18 @@ export function GET() {
           { '/': '/group/*', comment: 'Coming this week?' },
           { '/': '/slot/*', comment: 'A free slot offered' },
           { '/': '/tennis/coach/*', comment: 'A coach’s portal' },
+        ],
+      }, {
+        appIDs: [`${team}.${IMPACT_BUNDLE_ID}`],
+        components: [
+          { '/': '/impact/demo', exclude: true, comment: 'The demo stays on the web' },
+          { '/': '/impact/demo/*', exclude: true },
+          { '/': '/impact/*/join', exclude: true, comment: 'Public sign-up from a venue poster' },
+          { '/': '/impact/*/join/*', exclude: true },
+          { '/': '/impact/*/editor', exclude: true, comment: 'The website editor' },
+          { '/': '/impact/*/editor/*', exclude: true },
+          { '/': '/impact/*/manifest.webmanifest', exclude: true },
+          { '/': '/impact/*', comment: 'An org’s portal' },
         ],
       }],
     },

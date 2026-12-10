@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { POST as identify } from '@/app/api/sports-auth/identify-user/route'
 import { POST as verifyCode } from '@/app/api/sports-demo/verify-otp/route'
-import { sessionFromCookies } from '@/lib/app/native-auth'
+import { memberSport, sessionFromCookies } from '@/lib/app/native-auth'
 
 export const runtime = 'nodejs'
 
@@ -28,9 +28,9 @@ export async function POST(req: NextRequest) {
   const body = w.type === 'founder' || w.type === 'both'
     ? { email, code, sport: w.founderSport || w.sport || 'coach', purpose: 'founder' }
     : w.type === 'member'
-      ? { email, code, sport: 'coach', purpose: 'member' }
+      ? { email, code, sport: memberSport(w.sport), purpose: 'member' }
       : null
-  if (!body) return NextResponse.json({ error: 'There is no Lumio Tennis Coach account for that address.' }, { status: 404 })
+  if (!body) return NextResponse.json({ error: 'There is no Lumio account for that address.' }, { status: 404 })
 
   const res = await verifyCode(sub(req, '/api/sports-demo/verify-otp', body))
   const d = (await res.json().catch(() => ({}))) as { verified?: boolean; success?: boolean; error?: string }

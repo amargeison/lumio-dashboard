@@ -19,33 +19,7 @@ registerHooks({
 const W = await import('../../src/lib/impact/weekend-actions.ts')
 const T = await import('../../src/lib/impact/thread-actions.ts')
 const M = await import('../../src/lib/impact/member-actions.ts')
-
-/** A stand-in for supabase-js: rpc answers from `rpcs`, tables from `tables`; every call is recorded. */
-export function fakeDb({ rpcs = {}, tables = {}, errors = {} } = {}) {
-  const calls = []
-  const rpc = (name, args) => {
-    calls.push(['rpc', name, args])
-    if (errors[name]) return Promise.resolve({ data: null, error: { message: errors[name] } })
-    const v = rpcs[name]
-    return Promise.resolve({ data: typeof v === 'function' ? v(args) : v ?? null, error: null })
-  }
-  const from = table => {
-    const q = { table, ops: [] }
-    const b = {}
-    for (const op of ['select', 'eq', 'in', 'is', 'not', 'order', 'limit', 'range', 'update', 'upsert', 'insert', 'delete', 'gte', 'lte', 'gt', 'lt']) b[op] = (...a) => { q.ops.push([op, ...a]); return b }
-    b.maybeSingle = () => { q.single = true; return b }
-    b.then = (ok, ko) => {
-      calls.push(['from', table, q.ops])
-      if (errors[table]) return Promise.resolve({ data: null, error: { message: errors[table] }, count: null }).then(ok, ko)
-      let rows = tables[table] ?? []
-      for (const [op, c, v] of q.ops) if (op === 'eq') rows = rows.filter(r => r[c] === v)
-      const data = q.single ? rows[0] ?? null : rows
-      return Promise.resolve({ data, error: null, count: rows.length }).then(ok, ko)
-    }
-    return b
-  }
-  return { rpc, from, calls }
-}
+const { fakeDb } = await import('./fake-db.mjs')
 
 const venue = { id: 'v1', name: 'Hartley Park', address: '1 Park Rd', postcode: 'ht1 2ab', session_day: 'Saturday', session_time: '10:00' }
 const fam = (o = {}) => ({ family_id: 'f1', checkin_code: 'ABCD1234', waitlisted: false, venue, intents: [], ...o })
