@@ -52,3 +52,14 @@ targets:
         aps-environment: development
         com.apple.developer.associated-domains:
           - applinks:www.lumiosports.com
+# A shared scheme, so Codemagic (and any command-line xcodebuild) can find
+# "LumioCoach" on a clean checkout without Xcode having been opened.
+schemes:
+  LumioCoach:
+    build:
+      targets:
+        LumioCoach: all
+    run:
+      config: Debug
+    archive:
+      config: Release
