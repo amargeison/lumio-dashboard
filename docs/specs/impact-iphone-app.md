@@ -31,7 +31,8 @@ Modelled on the native Lumio Tennis Coach app (`native/LumioCoach`, App Store 2.
 5. **Component queries moved into `src/lib/impact/`** with no change in behaviour, as their
    own commit before the routes (done: `weekend-actions.ts`, `thread-actions.ts`, and three
    functions in `member-actions.ts`).
-6. **Push migration written, not applied** (`250_push_devices_app.sql`). See "Push" below.
+6. **Push migration written, not applied** (`250_push_devices_app.sql`). It lives on the
+   `impact-push` branch with the code that needs it, not on dev. See "Push" below.
 
 ## Proposed, to confirm before building
 
@@ -137,8 +138,9 @@ sign-up page (`/impact/*/join`), the editor and the manifest. No path belongs to
   `lumio_push_devices` had no way to say which app a token is from. Migration
   **`250_push_devices_app.sql`** adds `app text not null default 'coach'` (`'coach' | 'impact'`)
   and two indexes. Existing rows stay Tennis Coach's. No RLS change.
-- The push code (topic per app, `app` on registration, Impact events) lives on the
-  **`impact-push` branch, not on dev**, because it reads and writes the new column. Order:
+- The push code (topic per app, `app` on registration, Impact events) and migration 250
+  itself live on the **`impact-push` branch, not on dev**, because the code reads and writes
+  the new column; the two ship together. Order:
   1. apply migration 250 to Supabase;
   2. merge `impact-push` into dev;
   3. deploy as usual.

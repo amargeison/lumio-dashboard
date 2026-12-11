@@ -16,6 +16,7 @@ export const runtime = 'nodejs'
 export async function GET(req: NextRequest) {
   const c = await impactContext('coach')
   if (!c.ok) return c.res
+  if (!moduleOn(c.ctx.settings, 'qr_checkin')) return NextResponse.json({ error: 'QR check-in is switched off for this organisation.' }, { status: 403, ...noStore })
   const venue = req.nextUrl.searchParams.get('venue')
   if (!isUuid(venue)) return NextResponse.json({ error: 'Choose a venue.' }, { status: 400, ...noStore })
   return NextResponse.json({ day: await weekendDay(c.ctx.db, c.ctx.hqId, venue, ukToday()) }, noStore)

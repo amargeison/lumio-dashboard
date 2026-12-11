@@ -109,7 +109,26 @@ export function readParentDetails(b: Record<string, unknown>, home: { unsubscrib
 
 // ── Coach ─────────────────────────────────────────────────────────────────
 
-/** Today: each of the coach's school cohorts with the session to register and its roster; today's sessions first. */
+/**
+ * One child on a coach's school register in the app. Medical and SEND notes go to the
+ * phone only for a session that is on today, where the coach needs them; on any other
+ * day they are left off (null / false). The photo flag always goes: it is not health data.
+ */
+export function registerChild(
+  ch: { id: string; name: string },
+  k: { year_group: string | null; medical_notes: string | null; send: boolean | null; consent_photo: boolean | null } | undefined,
+  present: boolean,
+  today: boolean,
+) {
+  return {
+    id: ch.id, name: ch.name, yearGroup: k?.year_group ?? null, present,
+    medical: today ? k?.medical_notes ?? null : null,
+    send: today ? !!k?.send : false,
+    noPhotos: k ? !k.consent_photo : false,
+  }
+}
+
+/** Today: each of the coach's school cohorts with the session to register and its roster; today's sessions first. Health notes only for today's session (registerChild). */
 export async function coachTodayView(db: SupabaseClient, g: Gate, today: string) {
   const home = await loadCoachHome(db, g.hqId)
   const cohorts = buildCohorts(coachRows(home), today)
@@ -117,16 +136,13 @@ export async function coachTodayView(db: SupabaseClient, g: Gate, today: string)
   const out = cohorts.map(c => {
     const session = c.sessions.find(s => s.id === c.sessionId) ?? null
     const present = new Set(c.sessionId ? c.presentBySession[c.sessionId] ?? [] : [])
+    const isToday = !!session && session.date === today
     return {
       id: c.id, label: c.label, mine: c.leadStaffId === g.staffId,
       session: session && { id: session.id, date: session.date, week: session.week, today: session.date === today },
       sessions: c.sessions.map(s => ({ id: s.id, date: s.date, week: s.week, marked: (c.presentBySession[s.id] ?? []).length })),
       presentBySession: c.presentBySession,
-      children: c.children.map(ch => {
-        const k = kid.get(ch.id)
-        // The register flags a coach needs at the session, as the web register shows them.
-        return { id: ch.id, name: ch.name, yearGroup: k?.year_group ?? null, present: present.has(ch.id), medical: k?.medical_notes ?? null, send: !!k?.send, noPhotos: k ? !k.consent_photo : false }
-      }),
+      children: c.children.map(ch => registerChild(ch, kid.get(ch.id), present.has(ch.id), isToday)),
     }
   })
   out.sort((a, b) => Number(!!b.session?.today) - Number(!!a.session?.today) || Number(b.mine) - Number(a.mine) || a.label.localeCompare(b.label))
