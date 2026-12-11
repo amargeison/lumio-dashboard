@@ -213,3 +213,37 @@ test('universal links: the Impact app gets org portals, never the demo, the publ
   assert.ok(impact.indexOf("'/impact/*', comment") > impact.lastIndexOf('exclude: true'))
   assert.doesNotMatch(coach, /\/impact/)
 })
+
+test('universal links: the support page and every non-org page under /impact/ stay on the web', async () => {
+  const s = readFileSync(new URL('../../src/app/.well-known/apple-app-site-association/route.ts', import.meta.url), 'utf8')
+  const impact = s.slice(s.indexOf('IMPACT_BUNDLE_ID}`'))
+  const excluded = p => new RegExp(`'${p.replace(/[*/.]/g, '\\$&')}', exclude: true`).test(impact)
+  for (const p of ['/impact-app', '/impact-app/*', '/impact', '/impact/']) assert.ok(excluded(p), p)
+  // Every page folder beside [slug] (a fixed path such as /impact/demo) and under it
+  // (/impact/<slug>/join, editor, …) must be excluded, or the app would claim it.
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/app/impact/', import.meta.url)
+  const top = readdirSync(dir, { withFileTypes: true }).filter(d => d.isDirectory() && d.name !== '[slug]').map(d => `/impact/${d.name}`)
+  const under = readdirSync(new URL('[slug]/', dir), { withFileTypes: true }).filter(d => d.isDirectory() || d.name.includes('.webmanifest')).map(d => `/impact/*/${d.name}`)
+  for (const p of [...top, ...under]) assert.ok(excluded(p), `${p} is not excluded`)
+  assert.ok(excluded('/impact/demo'))
+})
+
+test('QR check-in: switched off for the org means no count and no check-in (GET and POST)', () => {
+  const s = readFileSync(new URL('../../src/app/api/app/v1/impact/coach/checkin/route.ts', import.meta.url), 'utf8')
+  for (const verb of ['GET', 'POST']) {
+    const body = s.slice(s.indexOf(`export async function ${verb}`))
+    const gate = body.indexOf("moduleOn(") , work = body.search(/weekendDay\(|checkIn\(/)
+    assert.ok(gate > 0 && gate < work, `${verb} checks qr_checkin before doing anything`)
+  }
+})
+
+test('coach register in the app: medical and SEND notes only for today’s session', () => {
+  const k = { year_group: 'Y3', medical_notes: 'Asthma', send: true, consent_photo: false }
+  const on = V.registerChild({ id: 'c1', name: 'Kid One' }, k, true, true)
+  assert.equal(on.medical, 'Asthma'); assert.equal(on.send, true); assert.equal(on.noPhotos, true); assert.equal(on.present, true)
+  const off = V.registerChild({ id: 'c1', name: 'Kid One' }, k, false, false)
+  assert.equal(off.medical, null); assert.equal(off.send, false)
+  assert.equal(off.noPhotos, true, 'the photo flag is not health data and always goes')
+  assert.equal(V.registerChild({ id: 'c2', name: 'Kid Two' }, undefined, false, true).medical, null)
+})
