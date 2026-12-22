@@ -46,7 +46,7 @@ export async function loadExisting(db: SupabaseClient, hqId: string): Promise<Ex
   const [schools, programmes, venues, staff, families, volunteers, children, events, donations, sessions, attendance, responses, cpd, packItems, packSizes, packIssues, packPayments, campaigns] = await Promise.all([
     all<Row>(db, hqId, 'tp_schools', '*'), all<Row>(db, hqId, 'tp_programmes', '*'), all<Row>(db, hqId, 'tp_venues', '*'), all<Row>(db, hqId, 'tp_staff', '*'),
     all<Row>(db, hqId, 'tp_families', '*'), all<Row>(db, hqId, 'tp_volunteers', '*'), all<Row>(db, hqId, 'tp_children', '*'), all<Row>(db, hqId, 'tp_fundraising_events', '*'),
-    all<Row>(db, hqId, 'tp_donations', 'id, donor_name, amount_pence, donated_on'), all<Row>(db, hqId, 'tp_sessions', 'id, kind, session_date, programme_id, venue_id'),
+    all<Row>(db, hqId, 'tp_donations', 'id, donor_name, amount_pence, donated_on, created_at, import_batch_id'), all<Row>(db, hqId, 'tp_sessions', 'id, kind, session_date, programme_id, venue_id, created_at, import_batch_id'),
     all<Row>(db, hqId, 'tp_attendance', 'id, session_id, child_id, present'), all<Row>(db, hqId, 'tp_impact_responses', 'id, child_id, comment'),
     all<Row>(db, hqId, 'tp_cpd', 'id, school_id, staff_name, course, cpd_date'), all<PackItem & Row>(db, hqId, 'tp_pack_items', '*'),
     all<Row>(db, hqId, 'tp_pack_sizes', 'child_id, item_id, size'), all<Row>(db, hqId, 'tp_pack_issues', 'id, child_id, item_id'),

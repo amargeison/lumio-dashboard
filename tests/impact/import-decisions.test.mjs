@@ -71,7 +71,7 @@ test('1. "Wendreda Park" (Sunday 10:30) is offered as Wendreda Park Courts, neve
   assert.match(d.why, /Closest: Wendreda Park Courts \(same day \(Sunday\), same time \(10:30\)\)/)
   // The venue row is in needs review and only links: the courts' own details aren't rewritten.
   const vrow = p.tables.find(t => t.key === 'venues').rows.review[0]
-  assert.equal(vrow.writes, false); assert.match(vrow.match, /Linked to Wendreda Park Courts \(your choice\)/)
+  assert.equal(vrow.writes, false); assert.match(vrow.match, /Linked to Wendreda Park Courts \(Lumio’s suggestion\)/)
   assert.equal(updates(p, 'tp_venues').length, 0)
   // Register entries at the matched venue are new, not review (the venue has its own decision).
   assert.equal(p.tables.find(t => t.key === 'registers').counts.new, 1)
@@ -93,11 +93,10 @@ test('1. an unknown answer falls back to the suggestion; a template venue with n
   assert.equal(inserts(t, 'tp_venues').length, 1); assert.equal(t.decisions.length, 0)
 })
 
-test('1. an AI read with no close venue asks, suggesting a new one (shown, not silent)', () => {
+test('1. an AI read with no close venue is simply new: no decision (22 Dec)', () => {
   const a = plan({ venues: [{ name: 'Millbrook Leisure Centre' }] }, { aiRead: true })
-  const d = decision(a, 'venue:millbrook leisure centre')
-  assert.equal(d.suggested, 'new')
-  assert.equal(a.tables.find(t => t.key === 'venues').counts.review, 1, 'in needs review')
+  assert.equal(a.decisions.length, 0)
+  assert.deepEqual(a.tables.find(t => t.key === 'venues').counts, { new: 1, updated: 0, skipped: 0, review: 0 })
   assert.equal(inserts(a, 'tp_venues').length, 1)
 })
 
@@ -213,8 +212,11 @@ test('4. the register: Zara Rahmen is a decision, Oliver needs review, Leo absen
   const p = plan({ registers: readGridRegister(grid) })
   const regs = p.tables.find(t => t.key === 'registers')
   const zara = decision(p, 'child:zara rahmen')
-  assert.equal(zara.suggested, 'c-zara'); assert.ok(zara.options.some(o => o.value === 'none'))
-  assert.ok(inserts(p, 'tp_attendance').some(a => a.child_id === 'c-zara'))
+  // Only the name is similar, so she isn't picked for HQ (22 Dec); choosing her brings her entries in.
+  assert.equal(zara.suggested, 'none'); assert.ok(zara.options.some(o => o.value === 'c-zara'))
+  assert.ok(!inserts(p, 'tp_attendance').some(a => a.child_id === 'c-zara'))
+  const picked = plan({ registers: readGridRegister(grid) }, { decisions: { 'child:zara rahmen': 'c-zara' } })
+  assert.equal(inserts(picked, 'tp_attendance').filter(a => a.child_id === 'c-zara').length, 4)
   // Oliver: not in Lumio, so not imported, and shown.
   assert.ok(regs.rows.review.some(r => /Oliver Grant/.test(r.label) && !r.writes && /No child called “Oliver Grant”/.test(r.notes[0])))
   // Dates take the programme's year; 24/11 joins the existing session.

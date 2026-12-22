@@ -34,7 +34,13 @@ Rules:
 - A row naming two children (e.g. "Jack & Mia Okafor (twins)"): copy the name exactly as written; it is split afterwards.
 - Never leave out a child, parent or contact — every person in the file matters.
 - Useful details with no field go in "notes". Medical information goes in medical_notes.
-- Skip headings, totals and blank rows. Be thorough — extract ALL records.`
+- Skip section headings, area names, totals and blank rows. A line with only an area name is a heading, and there can be several. For example these lines
+  Northvale
+  Hollinsmere
+  Priory Lane
+  Eastmoor
+  Wimblecote
+ give three schools, not five: Hollinsmere and Priory Lane with borough Northvale, then Wimblecote with borough Eastmoor. Real areas look the same: Kingston, Merton, Richmond, Sutton. A list of bare school names is still a list of schools: one line for each. Be thorough — extract ALL records.`
 
 export async function POST(req: NextRequest) {
   const hq = await impactHq()
