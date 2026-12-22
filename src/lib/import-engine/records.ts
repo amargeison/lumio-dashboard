@@ -49,6 +49,8 @@ export interface ImportSchema<C extends string> {
   whyNot?: (category: C, label: string) => string | null
   /** In a block layout, the field that takes the block's banner (e.g. a venue). */
   sectionField?: Partial<Record<C, string>>
+  /** The field that takes a heading the plan named (plan.headings), for the rows under it (e.g. a school's borough). */
+  headingField?: Partial<Record<C, string>>
   /** Extra per-row data carried alongside a record (never a table column). */
   rowExtras?: (plan: SheetPlan<C>, row: string[], clean: Rec) => void
   /** Override the de-duplication key. Return undefined for "label". */
@@ -236,6 +238,9 @@ export type SheetPlan<C extends string> = {
   values?: Record<string, Record<string, string>>
   default?: Record<string, string>
   irregular?: boolean
+  /** Section headings that sit in the label column with nothing else on their row ("Kingston"
+   *  above that area's schools). Never records; see ImportSchema.headingField. */
+  headings?: string[]
   /** How sure the AI is about the category. Anything but "high" is shown to the user to confirm. */
   confidence?: 'high' | 'medium' | 'low'
   /** One plain-English line on why — shown with the question. */
@@ -269,6 +274,16 @@ export function applyPlan<C extends string>(schema: ImportSchema<C>, plan: Sheet
     if (!merged.has(r) && (labelCols.has(filled[0]) || mappedCols < 2)) return null
     return String(row[filled[0]]).split('|')[0].replace(/^[\s▼►■•–—-]+/, '').trim().slice(0, 120) || null
   }
+  const named = new Set((plan.headings || []).map(foldText).filter(Boolean))
+  const headingOf = (r: number): string | null => {
+    const filled = (rows[r] || []).map(c => String(c ?? '').trim()).filter(Boolean)
+    return filled.length === 1 && named.has(foldText(filled[0])) ? filled[0] : null
+  }
+  const headingField = schema.headingField?.[cat]
+  let heading: string | null = null
+  const sawHeading = (h: string) => { heading = h; skipped?.push(`“${h}” (a heading, not a record)`) }
+  // One above the first record is the first block's.
+  for (let r = 0; r < Math.min(start, rows.length); r++) { const h = headingOf(r); if (h) sawHeading(h) }
   let section: string | null = null
   let blocks = 0
   for (let r = Math.max(0, start); r <= end; r++) if (sectionOf(r)) blocks++
@@ -282,6 +297,8 @@ export function applyPlan<C extends string>(schema: ImportSchema<C>, plan: Sheet
   for (let r = Math.max(0, start); r <= end; r++) {
     const row = rows[r]
     if (!row || !row.some(c => c && String(c).trim())) continue
+    const head = headingOf(r)
+    if (head) { sawHeading(head); section = head; continue }
     const sec = sectionOf(r)
     if (sec) { section = sec; continue }
     // The headings again, repeated at the top of each block.
@@ -304,6 +321,7 @@ export function applyPlan<C extends string>(schema: ImportSchema<C>, plan: Sheet
     if (extra.length) rec.notes = [rec.notes, ...extra].filter(Boolean).join(' · ')
     // In a block layout, the banner is the only place some fields are said.
     if (sectionField && section && !rec[sectionField]) rec[sectionField] = section
+    if (headingField && heading && !rec[headingField]) rec[headingField] = heading
     const clean = cleanRecord(schema, cat, rec)
     if (!clean) {
       // Left out — and said so, when the row plainly held something.

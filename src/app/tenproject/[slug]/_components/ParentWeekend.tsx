@@ -15,29 +15,17 @@ import { TP_DARK, TP_RED } from '@/data/tenproject/demo-data'
 import QrCode from './QrCode'
 import { moduleOn } from '@/lib/impact/org'
 import { useImpact } from './ImpactDataContext'
-import { cleanVenueRow, formatDayTime, hereOpen, nextSessionDates, onDay, sessionWhen, sessionWindow, ukMinutes } from '@/lib/impact/session-time'
+import { cleanVenueRow, formatDayTime, sessionWhen } from '@/lib/impact/session-time'
+import { loadParentWeekend, loadVenueChoices, pickParentVenue, sayWereHere, setParentIntent, type ParentWeekendState, type VenueChoice } from '@/lib/impact/weekend-actions'
 import { venuePlace } from '@/lib/impact/venue-place'
 
 const sb = () => createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' })
 const longDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 
-type Weekend = { family_id: string; checkin_code: string; waitlisted: boolean; venue: { id: string; name: string; address: string | null; postcode: string | null; session_day: string | null; session_time: string | null } | null; intents: { session_date: string; coming: boolean }[] }
-
-export interface FamilyWeekend {
-  w: Weekend
-  /** The venue's status (running / coming_soon / paused) and session length. */
-  status: string; minutes: number | null
-  /** The venue's town (from impact_weekend_venues; impact_parent_weekend doesn't return it). */
-  town: string | null
+export interface FamilyWeekend extends ParentWeekendState {
   /** "Sat 12 Dec, 10:00–11:00": a session date with the venue's time. */
   whenOf: (iso: string) => string
-  /** Upcoming session dates (today included while it hasn't ended), "no session" dates skipped. None unless running. */
-  upcoming: string[]
-  /** Today is a session day and "We're here" is open (30 minutes before until the end). */
-  hereOpen: boolean
-  /** Already said "We're here" today: when, and for which children. */
-  tapped: { at: string; child_ids: string[] } | null
   reload: () => Promise<void>
 }
 
@@ -45,27 +33,7 @@ export interface FamilyWeekend {
 export function useFamilyWeekend(enabled = true, nonce = 0): FamilyWeekend | null {
   const [st, setSt] = useState<Omit<FamilyWeekend, 'reload' | 'whenOf'> | null>(null)
   const load = useCallback(async () => {
-    const db = sb()
-    const { data } = await db.rpc('impact_parent_weekend')
-    const w = ((data as Weekend[] | null) ?? []).find(x => x.venue || x.waitlisted) ?? null
-    if (!w) { setSt(null); return }
-    if (!w.venue || w.waitlisted) { setSt({ w, status: 'running', minutes: null, town: null, upcoming: [], hereOpen: false, tapped: null }); return }
-    const today = todayIso()
-    // The venue's status, length and "no session" dates (246: no HQ notes), and today's tap.
-    const [{ data: vs }, { data: t }] = await Promise.all([
-      db.rpc('impact_weekend_venues'),
-      db.from('tp_weekend_arrivals').select('at, child_ids').eq('venue_id', w.venue.id).eq('session_date', today).maybeSingle(),
-    ])
-    const v = ((vs ?? []) as { id: string; as: string; status: string; session_minutes: number | null; town?: string | null; no_session: string[] }[]).find(x => x.id === w.venue!.id && x.as === 'parent')
-    const status = v?.status ?? 'running', minutes = v?.session_minutes ?? null
-    const venue = cleanVenueRow(w.venue)
-    const skip = new Set(v?.no_session ?? [])
-    const running = status === 'running'
-    const todayOn = running && onDay(venue.session_day, today) && !skip.has(today)
-    const win = sessionWindow(venue.session_time, minutes)
-    const endedToday = todayOn && !!win && ukMinutes() > win.end
-    const upcoming = running ? nextSessionDates(venue.session_day, today, 6, skip).filter(d => !(d === today && endedToday)) : []
-    setSt({ w, status, minutes, town: v?.town ?? null, upcoming, hereOpen: todayOn && hereOpen(venue.session_time, minutes), tapped: t ? { at: t.at as string, child_ids: (t.child_ids as string[]) ?? [] } : null })
+    setSt(await loadParentWeekend(sb(), todayIso()))
   }, [])
   // nonce: bump it to load again (e.g. after the family picks a venue, when there was nothing to reload).
   useEffect(() => { if (enabled) load() }, [load, enabled, nonce])
@@ -99,7 +67,7 @@ export default function ParentWeekend() {
   async function say(coming: boolean) {
     if (!next) return
     setBusy(true); setError(null)
-    const { error: e } = await sb().rpc('impact_parent_set_intent', { p_family: w!.family_id, p_date: next, p_coming: coming })
+    const { error: e } = await setParentIntent(sb(), w!.family_id, next, coming)
     if (e) setError(e.message); else await load()
     setBusy(false)
   }
@@ -140,7 +108,7 @@ function WereHere({ venueId, when, kids, tapped, onDone }: { venueId: string; wh
   }
   async function send() {
     setBusy(true); setErr(null)
-    const { error } = await sb().rpc('impact_weekend_here', { p_venue: venueId, p_children: [...pick] })
+    const { error } = await sayWereHere(sb(), venueId, [...pick])
     setBusy(false)
     if (error) { setErr(error.message.replace(/^.*?: /, '')); return }
     await onDone()
@@ -164,14 +132,11 @@ function WereHere({ venueId, when, kids, tapped, onDone }: { venueId: string; wh
   )
 }
 
-type VenueChoice = { family_id: string; hq_id: string; venues: { id: string; name: string; session_day: string | null; session_time: string | null; session_minutes: number | null; status: string; address: string | null; town: string | null; postcode: string | null }[] }
-
 /** Families who said "weekends too" and have no venue yet, with their org's venues to pick from (248). */
 function useVenueChoices(): { list: VenueChoice[] | null; reload: () => Promise<void> } {
   const [list, setList] = useState<VenueChoice[] | null>(null)
   const reload = useCallback(async () => {
-    const { data, error } = await sb().rpc('impact_parent_venue_choices')
-    setList(error ? [] : ((data as VenueChoice[] | null) ?? []))
+    setList(await loadVenueChoices(sb()))
   }, [])
   useEffect(() => { reload() }, [reload])
   return { list, reload }
@@ -185,7 +150,7 @@ function PickVenue({ choice, org, onPicked }: { choice: VenueChoice; org: string
   async function save() {
     if (!pick) return
     setBusy(true); setErr(null)
-    const { error } = await sb().rpc('impact_parent_pick_venue', { p_venue: pick })
+    const { error } = await pickParentVenue(sb(), pick)
     setBusy(false)
     if (error) { setErr(error.message.replace(/^.*?: /, '')); return }
     await onPicked()

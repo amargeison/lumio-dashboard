@@ -233,6 +233,8 @@ export const IMPACT_IMPORT_SCHEMA: ImportSchema<ImpactImportCategory> = {
   headingExact: /^(total|totals|sub-?total|grand total|name|names|school|school name|programme|child|child name|donor|venue|coach|volunteer|guardian|parent)$/i,
   headingPrefix: /^(total|totals|sub-?total|grand total|average|avg|notes?\s*:)/i,
   headingWhy: /^(total|totals|sub-?total|grand total|average|avg|notes?\b|name|names|school|programme|child|donor|venue|coach|volunteer|guardian|parent)\b/i,
+  // An area heading above its schools ("Kingston") is their borough.
+  headingField: { schools: 'borough' },
   collectIssues: true,
   parseField: (category, field, v) => {
     const key = `${category}.${field}`
@@ -377,7 +379,7 @@ export const IMPACT_IMPORT_SCHEMA: ImportSchema<ImpactImportCategory> = {
 
 /** What the model is told each category IS (shared by the map and read routes). */
 export const IMPACT_MEANINGS = `What each category means:
-- schools: primary or secondary schools the organisation works with. One per school.
+- schools: primary or secondary schools the organisation works with. One per school. A borough, town or area name on its own ("Kingston", "Merton", "Richmond schools") is a heading over the schools below it, NOT a school: never make it a school, and put it in the borough field of the schools under it. A borough or area column goes in borough, never in name.
 - programmes: a block of sessions run at a school in a term (e.g. a 10-week programme) — one per school per term.
 - venues: community or weekend venues where family sessions run (parks, rec grounds, courts).
 - coaches: paid coaches and staff who deliver sessions.

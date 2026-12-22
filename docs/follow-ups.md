@@ -384,3 +384,23 @@ Known hard parts, none of which exist today:
 Noted 6 Nov 2026 with Activity Booklet round 2. Not built.
 
 - **Family-engagement evidence from booklet notes.** A child with a note in tp_booklet_notes in at least 3 distinct weeks this term should count as family-engagement evidence in `src/lib/impact/readiness.ts`, replacing the contact-consent proxy (`familyContactPct`, used by the whole-school criterion).
+
+## Impact iPhone app — slim the heavy server loads (deferred 11 Dec 2026)
+
+Deferred from the step 2 review of the Impact app routes (`src/app/api/app/v1/impact/`).
+They work, and are fine at Ten Project's size, but each call loads far more than the
+screen shows. Fix before a large org uses the app.
+
+- `hq/overview`, `hq/registers` and `hq/people` each run the whole HQ load
+  (`loadHqData` in `src/lib/impact/app-views.ts`): every school, session, child,
+  family and staff row of the org, on every request.
+- `hq/registers` runs all of `hqOverviewView` only to return its `registers` list.
+  Give it its own small query (sessions in the last 14 days with no marks).
+- `hq/people` needs only families (name, email, phone, erased), children's names and
+  staff contact details: three narrow selects instead of `loadHqData`.
+- `coach/messages` runs `loadCoachHome` only to turn family ids into names. Select
+  `id, guardian_name` for the families in the coach's threads instead (as `hqInboxView` does).
+
+Risk: these views read AS the signed-in person, so RLS decides the rows. Any new query
+must also match `hq_id` (a login can belong to two orgs) and keep leaving out erased
+families. Keep the response shapes the same: the app decodes them.

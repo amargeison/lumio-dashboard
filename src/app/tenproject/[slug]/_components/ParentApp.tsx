@@ -16,7 +16,7 @@ import { moduleOn, privacyUrlOf } from '@/lib/impact/org'
 import { parentPackLines } from '@/lib/impact/packs'
 import { bookletWritten, childLine, emailTicked, optsBackIn, stickerAreas, ukDay } from '@/lib/impact/parent-view'
 import type { ParentContext } from './ImpactDataContext'
-import type { ParentDetails } from '@/lib/impact/member-actions'
+import { loadParentConsents, type ConsentRow, type ParentDetails } from '@/lib/impact/member-actions'
 
 type Tab = 'week' | 'progress' | 'booklet' | 'sessions' | 'messages' | 'family'
 
@@ -450,15 +450,13 @@ function ParentReply({ onSend }: { onSend: (body: string) => Promise<void> }) {
   )
 }
 
-interface ConsentRow { unsubscribed_at: string | null; marketing_unsubscribed_at: string | null; opt_in_email: boolean; email_opt_in_at: string | null; email_opt_in_source: string | null; data_consent_self_at: string | null; health_consent_at: string | null }
-
 /** The family's own consent record (247): what they agreed to and when, and how they've opted out. */
 function ConsentRecord() {
   const [c, setC] = useState<ConsentRow | null>(null)
   useEffect(() => {
     let stop = false
-    createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!).rpc('impact_parent_consents')
-      .then(({ data }) => { if (!stop) setC(((data ?? []) as ConsentRow[])[0] ?? null) })
+    loadParentConsents(createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!))
+      .then(row => { if (!stop) setC(row) })
     return () => { stop = true }
   }, [])
   if (!c) return null

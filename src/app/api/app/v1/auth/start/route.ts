@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { POST as identify } from '@/app/api/sports-auth/identify-user/route'
 import { POST as sendCode } from '@/app/api/sports-demo/send-otp/route'
+import { memberSport } from '@/lib/app/native-auth'
 
 export const runtime = 'nodejs'
 
 // The iPhone app's sign-in, step one: who is this address, and send them a code.
 //
-//   POST { email } → { status: 'code_sent', kind: 'coach' | 'family' }
+//   POST { email } → { status: 'code_sent', kind: 'coach' | 'family', sport: 'coach' | 'impact' | … }
 //                  | { status: 'unknown' }   no account: players and parents are invited by their coach
 //                  | { status: 'demo' }      only ever tried the demo: offer the demo
 //
@@ -28,7 +29,10 @@ export async function POST(req: NextRequest) {
   let body: Record<string, string> | null = null
   let kind: 'coach' | 'family' = 'coach'
   if (w.type === 'founder' || w.type === 'both') body = { email, sport: w.founderSport || w.sport || 'coach', purpose: 'founder' }
-  else if (w.type === 'member') { body = { email, sport: 'coach', purpose: 'member' }; kind = 'family' }
+  // An invited member of a Tennis Coach academy ('coach') or of a Lumio Impact org ('impact').
+  // The code is only sent for the sport the membership is in (send-otp checks it), so the
+  // sport must be passed on, as the website's sign-in does.
+  else if (w.type === 'member') { body = { email, sport: memberSport(w.sport), purpose: 'member' }; kind = 'family' }
   else if (w.type === 'demo') return NextResponse.json({ status: 'demo' })
   else return NextResponse.json({ status: 'unknown' })
 
@@ -36,5 +40,5 @@ export async function POST(req: NextRequest) {
   const s = (await sent.json().catch(() => ({}))) as { error?: string }
   if (!sent.ok || s.error) return NextResponse.json({ error: s.error || 'We could not send a code just now. Please try again.' }, { status: sent.status >= 400 ? sent.status : 502 })
   // "family" is only a hint for the wording: an invited member can be a coach too.
-  return NextResponse.json({ status: 'code_sent', kind })
+  return NextResponse.json({ status: 'code_sent', kind, sport: body!.sport })
 }

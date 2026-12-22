@@ -3,10 +3,10 @@ import Anthropic from '@anthropic-ai/sdk'
 import { importGate, recordImportSpend } from '@/lib/import-engine/guard'
 import { serviceDb } from '@/lib/impact/invite-send'
 import { aiGate, logAiUsage } from '@/lib/impact/ai-usage'
-import type { SheetPlan } from '@/lib/import-engine/records'
-import { IMPACT_IMPORT_FIELDS, IMPACT_IMPORT_CATEGORIES, IMPACT_ENUMS, IMPACT_MEANINGS, type ImpactImportCategory } from '@/lib/impact/import-schema'
+import { IMPACT_IMPORT_FIELDS, IMPACT_IMPORT_CATEGORIES, IMPACT_ENUMS, IMPACT_MEANINGS } from '@/lib/impact/import-schema'
 import { impactHq } from '@/lib/impact/import-auth'
 import { trace } from '@/lib/impact/import-run'
+import { readPlansJson } from '@/lib/impact/import-read'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -26,7 +26,7 @@ Allowed values for enumerated fields:
 ${Object.entries(IMPACT_ENUMS).map(([k, v]) => `  ${k}: ${v.join(' | ')}`).join('\n')}
 
 Return ONLY JSON, no commentary:
-{"plans":[{"sheet":"<exact tab name>","category":"${IMPACT_IMPORT_CATEGORIES.join('|')}|skip","confidence":"high|medium|low","reason":"<one short sentence>","header_row":<0-based row index of the column headings, -1 if none>,"first_data_row":<row index of the first record>,"columns":{"<field>":<column index> or [column indexes to join]},"notes_columns":[<other useful column indexes>],"values":{"<field>":{"<value as written>":"<allowed value>"}},"default":{"<field>":"<value for every row>"},"irregular":false}]}
+{"plans":[{"sheet":"<exact tab name>","category":"${IMPACT_IMPORT_CATEGORIES.join('|')}|skip","confidence":"high|medium|low","reason":"<one short sentence>","header_row":<0-based row index of the column headings, -1 if none>,"first_data_row":<row index of the first record>,"columns":{"<field>":<column index> or [column indexes to join]},"notes_columns":[<other useful column indexes>],"values":{"<field>":{"<value as written>":"<allowed value>"}},"default":{"<field>":"<value for every row>"},"headings":["<exact text of each section heading row>"],"irregular":false}]}
 
 Rules:
 - The category is what ONE ROW is. One plan per tab, in the order given.
@@ -34,6 +34,7 @@ Rules:
 - Never "fix" values in "values" maps beyond mapping to an allowed enumerated value.
 - confidence: "high" only when obvious; the user confirms anything else.
 - "irregular": true ONLY when there is no heading row with one record per row below it AND the tab still holds schools/programmes. Use sparingly.
+- "headings": only for a list of schools: rows holding nothing but the name of a real place — a borough, town or district — over that place's schools ("Kingston" above King's Oak, Coombe Hill…). Copy each exactly as written. The "rows with one cell filled" list shows every candidate, in order. This holds even when the schools' own rows also have one cell filled (a list of just names): pick out the place names among them — "Kingston" and "Merton" are places, "King's Oak", "Coombe Hill" and "Corpus Christi" are schools. Use [] when there are none.
 - For enumerated fields add a "values" entry for every sample value that is not already allowed.
 - Map by meaning, not exact heading. Do not invent columns.`
 
@@ -64,9 +65,8 @@ export async function POST(req: NextRequest) {
     await logAiUsage(service, hq.hqId, hq.user.id, 'import', 'claude-sonnet-4-6', res.usage)
     let txt = ''
     for (const b of res.content) if (b.type === 'text') txt += b.text
-    const match = txt.replace(/```json\s*/gi, '').replace(/```/g, '').match(/\{[\s\S]*\}/)
-    if (!match) return NextResponse.json({ error: 'The AI couldn’t work out what your tabs hold. Try the import template instead.' }, { status: 422 })
-    const parsed = JSON.parse(match[0]) as { plans?: SheetPlan<ImpactImportCategory>[] }
+    const parsed = readPlansJson(txt)
+    if (!parsed) return NextResponse.json({ error: 'The AI couldn’t work out what your tabs hold. Try the import template instead.' }, { status: 422 })
     const names = new Set(sheets.map(s => s.name))
     const cats = new Set<string>([...IMPACT_IMPORT_CATEGORIES, 'skip'])
     const isIdx = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 500
@@ -80,6 +80,7 @@ export async function POST(req: NextRequest) {
       header_row: typeof p.header_row === 'number' ? p.header_row : -1,
       columns: Object.fromEntries(Object.entries(p.columns || {}).filter(([, c]) => Array.isArray(c) ? c.every(isIdx) : isIdx(c))),
       notes_columns: (p.notes_columns || []).filter(isIdx),
+      headings: (Array.isArray(p.headings) ? p.headings : []).filter((h): h is string => typeof h === 'string' && !!h.trim()).map(h => h.slice(0, 200)).slice(0, 200),
     }))
     return NextResponse.json({ plans })
   } catch (err) {

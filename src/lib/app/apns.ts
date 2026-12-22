@@ -8,6 +8,7 @@
 //   APNS_TEAM_ID       the team ID (10 characters), top right of the developer account
 //   APNS_PRIVATE_KEY   the .p8 file's contents (newlines as typed, or as \n)
 //   APNS_BUNDLE_ID     optional, defaults to com.lumiosports.tenniscoach
+//   APNS_IMPACT_BUNDLE_ID  optional, defaults to com.lumiosports.impact (the Lumio Impact app)
 
 import http2 from 'node:http2'
 import { createPrivateKey, sign, type KeyObject } from 'node:crypto'
@@ -21,6 +22,8 @@ const HOSTS: Record<ApnsEnv, string> = {
 }
 
 export const APP_BUNDLE_ID = process.env.APNS_BUNDLE_ID || 'com.lumiosports.tenniscoach'
+/** Lumio Impact's iPhone app (registered under the same Apple team). */
+export const IMPACT_BUNDLE_ID = process.env.APNS_IMPACT_BUNDLE_ID || 'com.lumiosports.impact'
 
 export function apnsConfigured(): boolean {
   return !!(process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID && process.env.APNS_PRIVATE_KEY)

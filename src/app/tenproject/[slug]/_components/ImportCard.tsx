@@ -14,8 +14,11 @@
 //   → "What will happen" (/api/impact/import/plan, review): per table, new /
 //     updated / skipped / needs review, with the first rows of each and what each
 //     matched. Nothing is written. "Needs your decision" lists what the plan won't
-//     guess (a close venue, school or child name; a new family with no data consent,
-//     left out until ticked); each answer goes back with the next check and the import.
+//     guess (a venue, school or child name close to one in Lumio; a new family with no
+//     data consent, left out until ticked); each answer goes back with the next check
+//     and the import. A record with nothing close in Lumio is simply new.
+//     The same breakdown (outcomeLine) is on each table and beside the Import button.
+//     If Lumio changed since the check, the import stops and says what changed.
 //   A coach's grid register (names down the side, dates across) is read here with no
 //   AI (import-read, readGridRegister).
 //   → "Import N records" (plan, commit): written as one import that Settings →
@@ -30,15 +33,17 @@ import { TP_RED, TP_DARK } from '@/data/tenproject/demo-data'
 import { useImpact } from './ImpactDataContext'
 import { MailX } from 'lucide-react'
 import { impactFetch } from '@/lib/impact/org-scope'
-import { readWorkbook, sheetSample, sheetChunks, SPREADSHEET_RE } from '@/lib/import-engine/read-workbook'
+import { readWorkbook, sheetChunks, SPREADSHEET_RE } from '@/lib/import-engine/read-workbook'
 import type { SheetPlan, Rec } from '@/lib/import-engine/records'
 import { IMPACT_IMPORT_CATEGORIES, IMPACT_SAVE_ORDER, IMPACT_CATEGORY_LABEL, type ImpactImportCategory } from '@/lib/impact/import-schema'
 import { emptyFound, finalise, type Found } from '@/lib/impact/import-tidy'
 import { downloadTemplate } from '@/lib/impact/import-template'
-import { splitTabs, applyPlans } from '@/lib/impact/import-read'
+import { splitTabs, applyPlans, mapSample } from '@/lib/impact/import-read'
+import { maybeHeadings, MAYBE_HEADING } from '@/lib/impact/import-match'
+import type { Seen } from '@/lib/impact/import-changes'
 import { readPackColumns } from '@/lib/impact/packs'
 import DriveButton from './DriveButton'
-import { recordLabel, MAX_IMPORT_ROWS, MAX_IMPORT_BYTES, type PlanTable, type Action, type Decision } from '@/lib/impact/import-plan'
+import { recordLabel, outcomeLine, bulkAnswers, MAX_IMPORT_ROWS, MAX_IMPORT_BYTES, type PlanTable, type Action, type Decision } from '@/lib/impact/import-plan'
 
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods,.docx,.pdf,.png,.jpg,.jpeg,.webp'
 const MAX_CHUNKS = 40
@@ -76,7 +81,7 @@ const ACTION_TONE: Record<Action, string> = { new: '#187A3C', updated: '#1F5FA8'
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`
 const n = (x: number) => x.toLocaleString('en-GB')
 
-type Review = { tables: PlanTable[]; writes: number; records: number; key: string; noEmailConsent?: number; decisions?: Decision[] }
+type Review = { tables: PlanTable[]; writes: number; records: number; key: string; noEmailConsent?: number; decisions?: Decision[]; seen?: Seen }
 
 export default function ImportCard() {
   const { org, packs, reload } = useImpact()
@@ -94,6 +99,10 @@ export default function ImportCard() {
   const [aiUsed, setAiUsed] = useState(false)
   const [review, setReview] = useState<Review | null>(null)
   const [stale, setStale] = useState(false)
+  // What changed in Lumio since the check, when that stopped the import. null: nothing has.
+  const [changes, setChanges] = useState<string[] | null>(null)
+  // After an import that only needed another look (their own choices), said plainly, not as an error.
+  const [note, setNote] = useState<string | null>(null)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Review | null>(null)
@@ -113,7 +122,7 @@ export default function ImportCard() {
         usedAi.v = true
         setProgress(`Working out what the tabs in ${f.name} hold…`)
         const batch = forAi.slice(i, i + 8)
-        const { plans: p } = await postJson('/api/impact/import/map', { fileName: f.name, sheets: batch.map(s => ({ name: s.name, sample: sheetSample(s) })) })
+        const { plans: p } = await postJson('/api/impact/import/map', { fileName: f.name, sheets: batch.map(s => ({ name: s.name, sample: mapSample(s) })) })
         plans.push(...(p as SheetPlan<ImpactImportCategory>[]))
       }
       const leftover = applyPlans(sheets, plans, into, skipped)
@@ -142,11 +151,11 @@ export default function ImportCard() {
     Object.fromEntries(IMPACT_SAVE_ORDER.map(c => [c, p[c] === false ? [] : f[c].filter(r => !s.has(r)).map(r => { const { _review: _r, ...rest } = r; void _r; return rest })]))
 
   async function check(f: Found = found, p = pick, s = skip, d = decisions, ai = aiUsed) {
-    setPhase('checking'); setError(null); setProgress('Checking against what’s already in Lumio…')
+    setPhase('checking'); setError(null); setNote(null); setProgress('Checking against what’s already in Lumio…')
     try {
       const r = await postJson('/api/impact/import/plan', { mode: 'review', fileName, records: chosen(f, p, s), decisions: d, aiRead: ai }) as unknown as Review
       log('reviewed', { writes: r.writes, records: r.records })
-      setReview(r); setStale(false); setPhase('review')
+      setReview(r); setStale(false); setChanges(null); setPhase('review')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The file couldn’t be checked. Nothing was saved.'); setPhase(review ? 'review' : 'idle')
     } finally { setProgress('') }
@@ -155,7 +164,7 @@ export default function ImportCard() {
   async function onFile(list: FileList | File[] | null) {
     const f = list?.[0]
     if (!f || !canImport) return
-    setError(null); setDone(null); setReview(null); setFileName(f.name)
+    setError(null); setNote(null); setChanges(null); setDone(null); setReview(null); setFileName(f.name)
     if (!new RegExp(`(${ACCEPT.split(',').map(e => e.replace('.', '\\.')).join('|')})$`, 'i').test(f.name)) { setError(`${f.name} isn’t a file type Lumio can read. Use Excel, CSV, PDF, Word or a photo.`); return }
     if (!f.size) { setError(`${f.name} is empty.`); return }
     if (f.size > MAX_IMPORT_BYTES) { setError(`${f.name} is ${mb(f.size)}. One import takes files up to 10 MB — save it without pictures, or split it into smaller files.`); return }
@@ -170,6 +179,8 @@ export default function ImportCard() {
         const issues = readPackColumns(r, packs?.items ?? []).issues
         if (issues.length) r._review = [...((r._review as string[] | undefined) ?? []), ...issues]
       }
+      // The plan flags these too; here so each can be unticked under "Check these rows".
+      if (usedAi.v) for (const r of maybeHeadings(all.schools)) r._review = [...((r._review as string[] | undefined) ?? []), MAYBE_HEADING]
       const total = IMPACT_SAVE_ORDER.reduce((x, c) => x + all[c].length, 0)
       log('records found', { file: f.name, total, ai: usedAi.v })
       if (!total) throw new Error(`Nothing that could be imported was found in ${f.name}. Check it has a heading row, or start from the template.`)
@@ -185,9 +196,9 @@ export default function ImportCard() {
 
   async function commit() {
     if (!review) return
-    setPhase('saving'); setError(null); setProgress(`Importing ${n(review.writes)} records…`)
+    setPhase('saving'); setError(null); setNote(null); setProgress(`Importing ${n(review.writes)} records…`)
     try {
-      const r = await postJson('/api/impact/import/plan', { mode: 'commit', fileName, key: review.key, records: chosen(), confirmEmailOptIn: confirmEmail, decisions, aiRead: aiUsed }) as unknown as Review
+      const r = await postJson('/api/impact/import/plan', { mode: 'commit', fileName, key: review.key, records: chosen(), confirmEmailOptIn: confirmEmail, decisions, aiRead: aiUsed, seen: review.seen }) as unknown as Review
       log('imported', { writes: r.writes })
       setDone(r); setPhase('done')
       window.dispatchEvent(new Event('impact-import-changed'))
@@ -195,22 +206,29 @@ export default function ImportCard() {
       reload?.()
     } catch (e) {
       const data = (e as Error & { data?: Record<string, unknown> }).data
-      if (data?.changed) { setReview(data as unknown as Review); setStale(false) }
       if (data?.importId) window.dispatchEvent(new Event('impact-import-changed'))
-      setError(e instanceof Error ? e.message : 'The import failed. Nothing was saved.'); setPhase('review')
+      const why = e instanceof Error ? e.message : 'The import failed. Nothing was saved.'
+      if (data?.needsRefresh) { setChanges(Array.isArray(data.changes) ? data.changes as string[] : []); setError(why) }
+      else if (data?.changed) { setReview(data as unknown as Review); setStale(false); setNote(why) }
+      else setError(why)
+      setPhase('review')
     } finally { setProgress('') }
   }
 
-  const reset = () => { setPhase('idle'); setFound(emptyFound()); setReview(null); setDone(null); setError(null); setDecisions({}) }
+  const reset = () => { setPhase('idle'); setFound(emptyFound()); setReview(null); setDone(null); setError(null); setNote(null); setChanges(null); setDecisions({}) }
   const answer = (key: string, value: string) => { setDecisions(d => ({ ...d, [key]: value })); setStale(true) }
   const valueOf = (d: Decision) => decisions[d.key] ?? d.value
+  // A bulk answer refreshes "What will happen" straight away.
+  const answerAll = (to: 'new' | 'suggested') => { const d = { ...decisions, ...bulkAnswers(review?.decisions ?? [], to) }; setDecisions(d); check(found, pick, skip, d) }
+  const canAdd = Object.keys(bulkAnswers(review?.decisions ?? [], 'new')).length, canMatch = Object.keys(bulkAnswers(review?.decisions ?? [], 'suggested')).length
+  const waiting = (review?.decisions ?? []).filter(d => !d.answered && decisions[d.key] === undefined).length
   const families = (review?.decisions ?? []).filter(d => d.kind === 'family')
   const KIND: Record<Decision['kind'], string> = { venue: 'Venue', school: 'School', child: 'Register name', family: 'Family' }
   const flagged = IMPACT_SAVE_ORDER.flatMap(c => found[c].filter(r => Array.isArray(r._review) && (r._review as string[]).length).map(r => ({ c, r })))
   const btn = (primary: boolean, on = true) => ({ background: primary ? (on ? TP_RED : '#D9D3CC') : '#fff', color: primary ? '#fff' : TP_DARK, border: primary ? 'none' : '1px solid #E7E2DC', borderRadius: 9, padding: '9px 15px', fontSize: 12, fontWeight: 800, cursor: on ? 'pointer' : 'default', display: 'inline-flex', alignItems: 'center', gap: 6 } as const)
   const busy = phase === 'reading' || phase === 'checking' || phase === 'saving'
 
-  const tableView = (r: Review) => (
+  const tableView = (r: Review, imported = false) => (
     <div style={{ display: 'grid', gap: 8 }}>
       {r.tables.map(t => {
         const isOpen = !!open[t.key]
@@ -219,9 +237,8 @@ export default function ImportCard() {
             <button onClick={() => setOpen(o => ({ ...o, [t.key]: !isOpen }))} style={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, width: '100%', flexWrap: 'wrap' }}>
               {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
               <span style={{ fontSize: 12.5, fontWeight: 900, color: TP_DARK, minWidth: 140 }}>{t.label}</span>
-              {(['new', 'updated', 'skipped', 'review'] as Action[]).map(a => (
-                <span key={a} style={{ fontSize: 11, fontWeight: 800, color: t.counts[a] ? ACTION_TONE[a] : '#C4BEB8' }}>{n(t.counts[a])} {ACTION_WORD[a]}</span>
-              ))}
+              <span style={{ fontSize: 11, fontWeight: 800, color: t.outcome.added || t.outcome.updated ? ACTION_TONE.new : '#6B6560' }}>{outcomeLine([t], imported)}</span>
+              {!!t.counts.review && !imported && <span style={{ fontSize: 11, fontWeight: 800, color: ACTION_TONE.review }}>{n(t.counts.review)} to check</span>}
             </button>
             {isOpen && (['new', 'updated', 'skipped', 'review'] as Action[]).filter(a => t.rows[a].length).map(a => (
               <div key={a} style={{ marginTop: 7, marginLeft: 21 }}>
@@ -231,7 +248,7 @@ export default function ImportCard() {
                     <b>{row.label}</b>
                     {row.match && <span style={{ color: '#1F5FA8' }}> · {row.match}</span>}
                     {row.changes && <span style={{ color: '#6B6560' }}> · will update {row.changes.join(', ')}</span>}
-                    {a === 'review' && <span style={{ color: '#6B6560' }}> · {row.writes ? 'will be imported' : 'won’t be imported'}</span>}
+                    {a === 'review' && <span style={{ color: '#6B6560' }}> · {imported ? (row.writes ? 'imported' : 'not imported') : row.writes ? 'will be imported' : 'won’t be imported'}</span>}
                     {(row.notes ?? []).map(m => <div key={m} style={{ fontSize: 10.5, color: '#6B5A2E', marginLeft: 8 }}>• {m}</div>)}
                   </div>
                 ))}
@@ -279,7 +296,13 @@ export default function ImportCard() {
 
       {phase === 'checking' && <div style={{ fontSize: 12, color: '#6B6560', marginTop: 6 }}><RefreshCw size={12} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />{progress || 'Checking…'}</div>}
 
-      {error && <div role="alert" style={{ marginTop: 10, fontSize: 12, color: TP_RED, fontWeight: 700, background: '#FBF3F2', borderRadius: 9, padding: '9px 11px' }}><AlertTriangle size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 5 }} />{error}</div>}
+      {error && <div role="alert" style={{ marginTop: 10, fontSize: 12, color: TP_RED, fontWeight: 700, background: '#FBF3F2', borderRadius: 9, padding: '9px 11px' }}><AlertTriangle size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 5 }} />{error}
+        {changes && <>
+          {changes.length > 0 && <ul style={{ margin: '6px 0 0 18px', padding: 0, listStyle: 'disc' }}>{changes.map(c => <li key={c}>{c}</li>)}</ul>}
+          <button onClick={() => check()} disabled={phase === 'saving'} style={{ ...btn(true), marginTop: 9 }}><RefreshCw size={13} /> Refresh what will happen</button>
+        </>}
+      </div>}
+      {note && <div role="status" style={{ marginTop: 10, fontSize: 12, color: TP_DARK, background: '#F7F5F2', borderRadius: 9, padding: '9px 11px' }}>{note}</div>}
 
       {(phase === 'review' || phase === 'saving') && review && (
         <div style={{ display: 'grid', gap: 10, marginTop: 6 }}>
@@ -320,9 +343,15 @@ export default function ImportCard() {
           {!!review.decisions?.length && (
             <div style={{ border: '1px solid #E8CD9A', background: '#FCF8EE', borderRadius: 11, padding: '10px 12px' }}>
               <div style={{ fontSize: 12, fontWeight: 900, color: '#9A6A0B', marginBottom: 4 }}>
-                <AlertTriangle size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 5 }} />Needs your decision ({n(review.decisions.length)})
+                <AlertTriangle size={13} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 5 }} />{waiting ? `Needs your decision (${n(waiting)})` : 'Your decisions'}
               </div>
-              <div style={{ fontSize: 10.5, color: '#6B5A2E', marginBottom: 8 }}>Lumio won’t guess these. Each is set to the safest choice; change any, then “Update what will happen”.</div>
+              <div style={{ fontSize: 10.5, color: '#6B5A2E', marginBottom: 8 }}>Each of these is close to something in Lumio, or needs your say-so. Each is set to Lumio’s suggestion; change any, then “Update what will happen”.</div>
+              {(canAdd > 0 || canMatch > 0) && (
+                <div style={{ display: 'flex', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+                  {canAdd > 0 && <button disabled={phase === 'saving'} onClick={() => answerAll('new')} style={{ ...btn(false), padding: '5px 10px', fontSize: 11 }}>Add all as new ({n(canAdd)})</button>}
+                  {canMatch > 0 && <button disabled={phase === 'saving'} title="Only where more than the name matches: the same postcode or email, or the same name written differently" onClick={() => answerAll('suggested')} style={{ ...btn(false), padding: '5px 10px', fontSize: 11 }}>Use all suggested matches ({n(canMatch)})</button>}
+                </div>
+              )}
               {families.length > 1 && (
                 <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
                   <button disabled={phase === 'saving'} onClick={() => { setDecisions(d => ({ ...d, ...Object.fromEntries(families.map(f => [f.key, 'import'])) })); setStale(true) }} style={{ ...btn(false), padding: '5px 10px', fontSize: 11 }}>Import all {n(families.length)} families</button>
@@ -342,7 +371,7 @@ export default function ImportCard() {
                           Import this family and their children
                         </label>
                       : <select aria-label={`Match for ${d.name}`} value={valueOf(d)} disabled={phase === 'saving'} onChange={e => answer(d.key, e.target.value)} style={{ fontSize: 11.5, padding: '5px 7px', borderRadius: 7, border: '1px solid #E7E2DC', maxWidth: 320 }}>
-                          {d.options.map(o => <option key={o.value} value={o.value}>{o.value === d.suggested ? `${o.label} (suggested)` : o.label}</option>)}
+                          {d.options.map(o => <option key={o.value} value={o.value}>{o.value === d.suggested ? `${o.label} (Lumio’s suggestion)` : o.label}</option>)}
                         </select>}
                   </div>
                 ))}
@@ -372,11 +401,12 @@ export default function ImportCard() {
           {notes.length > 0 && <div style={{ fontSize: 11, color: '#8A847E' }}>Left out while reading: {notes.join(' · ')}</div>}
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {stale
+            {changes ? null : stale
               ? <button onClick={() => check()} style={btn(true)}><RefreshCw size={13} /> Update what will happen</button>
               : <button onClick={commit} disabled={!review.writes || phase === 'saving'} style={btn(true, !!review.writes && phase !== 'saving')}>
                   {phase === 'saving' ? (progress || 'Importing…') : review.writes ? `Import ${n(review.writes)} record${review.writes === 1 ? '' : 's'}` : 'Nothing new to import'}
                 </button>}
+            {!stale && !changes && <span style={{ fontSize: 11.5, fontWeight: 800, color: TP_DARK }}>{outcomeLine(review.tables)}</span>}
             <button onClick={reset} disabled={phase === 'saving'} style={btn(false)}>Start again</button>
             <span style={{ fontSize: 10.5, color: '#8A847E' }}>Every import can be undone from the import history below.</span>
           </div>
@@ -386,7 +416,7 @@ export default function ImportCard() {
       {phase === 'done' && done && (
         <div style={{ marginTop: 6, display: 'grid', gap: 8 }}>
           <div style={{ fontSize: 13, fontWeight: 900, color: '#187A3C' }}><CheckCircle size={14} style={{ display: 'inline-block', verticalAlign: '-2px', marginRight: 6 }} />Imported {n(done.writes)} record{done.writes === 1 ? '' : 's'} from {fileName}</div>
-          {tableView(done)}
+          {tableView(done, true)}
           <div style={{ fontSize: 11, color: '#6B6560' }}>Changed your mind? Undo it from the import history below.</div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={() => window.location.reload()} style={btn(true)}>Show it in the portal</button>

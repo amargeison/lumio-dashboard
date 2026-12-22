@@ -1,0 +1,108 @@
+# Codemagic CI/CD — build the native Lumio Tennis Coach iPhone app
+# (native/LumioCoach, SwiftUI) and ship it to TestFlight from Codemagic's
+# hosted macOS runners. No local Mac required.
+#
+# Mirrors the Little Chirpling and Ration codemagic.yaml files (same team,
+# 5UD3D95Y4M), so it reuses the same Apple API key:
+#   • App Store Connect integration RATION_ASC_KEY (team-level integration).
+#   • Signing is Codemagic-managed (environment: ios_signing): the Apple
+#     Distribution certificate and an App Store profile for
+#     com.lumiosports.tenniscoach (with Push Notifications and Associated
+#     Domains) must be available to Codemagic (Team settings → Code signing
+#     identities), because ios_signing fetches them, it does not create them.
+#   • The App Store Connect app record for com.lumiosports.tenniscoach exists
+#     (the app is live).
+#
+# This only builds the iPhone app. The website still deploys with
+# `npm run golive`; nothing here touches the VPS.
+
+workflows:
+  ios-testflight:
+    name: Lumio Tennis Coach — iOS TestFlight
+
+    # Apple-silicon runner (required for current Xcode).
+    instance_type: mac_mini_m2
+
+    # Hard cap so a hung build doesn't burn the whole allowance (minutes).
+    max_build_duration: 60
+
+    # The Xcode project lives in native/, not the repo root.
+    working_directory: native
+
+    # No `triggering:` block: builds start only when started by hand in the
+    # Codemagic UI (or its API). Pushes and PRs never start a build.
+
+    integrations:
+      app_store_connect: RATION_ASC_KEY
+
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.lumiosports.tenniscoach
+      vars:
+        BUNDLE_ID: com.lumiosports.tenniscoach
+        XCODE_SCHEME: LumioCoach
+        XCODE_PROJECT: LumioCoach.xcodeproj
+      xcode: latest
+
+    scripts:
+      # 1. XcodeGen turns native/project.yml into the .xcodeproj (gitignored,
+      #    so it must be regenerated on every clean CI checkout). It also
+      #    writes Info.plist and the entitlements file.
+      - name: Install XcodeGen
+        script: brew install xcodegen
+
+      - name: Generate Xcode project
+        script: xcodegen generate
+
+      # 2. Build number = max(latest TestFlight build, CURRENT_PROJECT_VERSION
+      #    in project.yml) + 1. The project.yml floor matters because earlier
+      #    builds were uploaded from a Mac. The number is passed to the archive
+      #    as a build setting (below); project.yml is not changed.
+      - name: Set build number
+        script: |
+          set -euo pipefail
+
+          APP_ID=$(app-store-connect apps list \
+              --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json \
+            | python3 -c 'import json,sys; a=json.load(sys.stdin); print(a[0]["id"] if a else "")')
+          [ -n "$APP_ID" ] || { echo "No App Store Connect app record for $BUNDLE_ID"; exit 1; }
+
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID" --platform IOS 2>/dev/null || echo 0)
+          LATEST=${LATEST//[^0-9]/}; LATEST=${LATEST:-0}
+          IN_REPO=$(grep -m1 'CURRENT_PROJECT_VERSION' project.yml | tr -dc '0-9')
+          IN_REPO=${IN_REPO:-0}
+
+          NEXT=$(( (LATEST > IN_REPO ? LATEST : IN_REPO) + 1 ))
+          echo "Latest TestFlight build: $LATEST, project.yml: $IN_REPO -> building $NEXT"
+          echo "NEXT_BUILD_NUMBER=$NEXT" >> "$CM_ENV"
+
+      # 3. Point the generated project at the certificate and profile that
+      #    ios_signing (above) installed, and write the matching export options.
+      - name: Use signing profiles
+        script: xcode-project use-profiles
+
+      # 4. Archive (Release) and export a signed .ipa. xcodebuild logs go to
+      #    /tmp/xcodebuild_logs (kept as an artifact below).
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "COMPILER_INDEX_STORE_ENABLE=NO CURRENT_PROJECT_VERSION=$NEXT_BUILD_NUMBER"
+
+    artifacts:
+      # Listed both ways because the workflow runs inside native/.
+      - native/build/ios/ipa/*.ipa
+      - build/ios/ipa/*.ipa
+      # Without a Mac these logs are the only compile feedback: always keep them.
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        # false = upload only, no Beta App Review request. The build still
+        # appears in TestFlight for internal testers once Apple has processed
+        # it. Nothing is submitted to the App Store.
+        submit_to_testflight: false

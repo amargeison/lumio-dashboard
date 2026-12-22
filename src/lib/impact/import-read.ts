@@ -8,12 +8,12 @@
 //                 mark (a blank is no entry). A date with no year ("03/11") goes as
 //                 day_month and the plan takes the year from the child's programme.
 
-import type { SheetData } from '@/lib/import-engine/read-workbook'
+import { sheetSample, type SheetData } from '@/lib/import-engine/read-workbook'
 import { applyPlan, cleanRecord, toIsoDate, type Rec, type SheetPlan } from '@/lib/import-engine/records'
 import { IMPACT_IMPORT_SCHEMA, type ImpactImportCategory } from './import-schema'
 import { readTemplateSheet } from './import-template'
 import type { Found } from './import-tidy'
-import { readDayMonth } from './import-match'
+import { isAreaName, readDayMonth } from './import-match'
 
 export const TEMPLATE_REASON = 'Lumio import template'
 
@@ -33,6 +33,43 @@ export function splitTabs(raw: SheetData[]) {
   }
   const rows = sheets.reduce((x, s) => x + Math.max(0, s.rows.length - 1), 0) + gridRows
   return { plans, sheets, forAi, rows, grids }
+}
+
+/**
+ * What the AI sees of a tab: the usual sample, plus every row with one cell filled. The
+ * sample stops after 15 rows, and an area heading ("Merton") can be anywhere.
+ */
+export function mapSample(s: SheetData): string {
+  const lone = s.rows.map((r, i) => ({ i, cells: r.filter(c => String(c ?? '').trim()) })).filter(x => x.cells.length === 1)
+  if (!lone.length) return sheetSample(s)
+  return `${sheetSample(s)}\n-- rows with one cell filled (row index: text) --\n${lone.slice(0, 200).map(x => `${x.i}: ${String(x.cells[0]).slice(0, 120)}`).join('\n')}\n-- end of tab --\n`
+}
+
+/**
+ * The plans in the AI's answer. It's told to send only JSON but can add a remark, or think
+ * again and send a corrected answer after it: the last complete one with plans is used.
+ */
+type PlansAnswer = { plans?: SheetPlan<ImpactImportCategory>[] }
+export function readPlansJson(txt: string): PlansAnswer | null {
+  let found: PlansAnswer | null = null
+  for (let i = txt.indexOf('{'); i >= 0;) {
+    let depth = 0, quoted = false, end = -1
+    for (let j = i; j < txt.length; j++) {
+      const c = txt[j]
+      if (quoted) { if (c === '\\') j++; else if (c === '"') quoted = false }
+      else if (c === '"') quoted = true
+      else if (c === '{') depth++
+      else if (c === '}' && --depth === 0) { end = j; break }
+    }
+    let next = i + 1
+    if (end > 0) try {
+      const o = JSON.parse(txt.slice(i, end + 1)) as PlansAnswer
+      if (Array.isArray(o.plans)) found = o
+      next = end + 1
+    } catch { /* not JSON: look further on */ }
+    i = txt.indexOf('{', next)
+  }
+  return found
 }
 
 // ── Grid registers ──────────────────────────────────────────────────────────
@@ -88,7 +125,10 @@ export function applyPlans(sheets: SheetData[], plans: SheetPlan<ImpactImportCat
     for (const p of mine) {
       if (p.category === 'skip') { got = -1; continue }
       if (p.irregular) continue
-      const recs = applyPlan(IMPACT_IMPORT_SCHEMA, p, s.rows, s.banners, skipped)
+      // The AI can take a school for a heading, which would lose it. So a row is only skipped when
+      // the AI says so AND it's an area we know; any other stays, and the plan flags the doubtful ones.
+      const headings = p.category === 'schools' ? (p.headings ?? []).filter(isAreaName) : []
+      const recs = applyPlan(IMPACT_IMPORT_SCHEMA, { ...p, headings }, s.rows, s.banners, skipped)
       into[p.category].push(...recs)
       got += recs.length
     }

@@ -23,23 +23,28 @@
 //
 // Decisions (plan.decisions, answered in ctx.decisions and sent back by the review
 // screen). Nothing below is ever guessed silently:
-//   venue / school  a name that isn't an exact match but is close to one in Lumio
-//                   ("Wendreda Park" → Wendreda Park Courts), and every venue or school
-//                   an AI read would add: needs review, the closest offered first. The
-//                   default links to the best match; adding a new one is HQ's choice
-//   child           a register name close to a child in Lumio ("Zara Rahmen"): default
-//                   the best match. A name with no close match isn't imported
+//   venue / school  a name that isn't an exact match but is close to one SAVED in Lumio.
+//                   The default is a match only when something besides a similar name
+//                   backs it (same postcode or email, or the same name once "Primary",
+//                   "School", "Courts"… are set aside: "Wendreda Park" → Wendreda Park
+//                   Courts). Otherwise it's added as new ("Kings Oak" is not Kingston).
+//                   A name with nothing close is simply new, however the file was read
+//   child           a register name close to a child saved in Lumio ("Zara Rahmen"): left
+//                   out unless the register's school is that child's too, or HQ picks
+//                   them. A name with no close match isn't imported
 //   family          a NEW family with no data consent, or only a first name and no
 //                   email: left out, with their children and registers, unless HQ
 //                   ticks it
 //
-// New rows get their ids here, so later records link to earlier ones in memory.
+// New rows get their ids here, so later records link to earlier ones in memory. Those ids
+// are different every time a file is planned, so a row this plan makes is never offered as
+// a match: the answer couldn't be sent back, and the import would look changed every time.
 
 import { cleanRecord, dedupeRecords, foldText, type Rec } from '@/lib/import-engine/records'
 import { IMPACT_IMPORT_SCHEMA, IMPACT_SAVE_ORDER, IMPACT_CATEGORY_LABEL, type ImpactSaveCategory } from './import-schema'
 import { readPackColumns, type PackItem } from './packs'
 import { cleanDayTime, readDay } from './session-time'
-import { childCandidates, schoolCandidates, venueCandidates, yearFor } from './import-match'
+import { childCandidates, maybeHeadings, MAYBE_HEADING, sameSchoolName, sameVenueName, schoolCandidates, venueCandidates, yearFor, type Candidate } from './import-match'
 
 export const MAX_IMPORT_ROWS = 5000
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024
@@ -65,11 +70,15 @@ export type Op =
 export type Action = 'new' | 'updated' | 'skipped' | 'review'
 export const ACTIONS: Action[] = ['new', 'updated', 'skipped', 'review']
 export type PlanRow = { label: string; action: Action; match?: string; changes?: string[]; notes?: string[]; writes: boolean }
-export type PlanTable = { key: string; label: string; counts: Record<Action, number>; rows: Record<Action, PlanRow[]> }
-/** A choice HQ makes on the review screen. value: what the plan used (their answer, or the suggestion). */
+/** What becomes of a record, whatever its action says about checking it. added + updated = what's written. */
+export type Outcome = 'added' | 'updated' | 'linked' | 'unchanged' | 'left'
+export type PlanTable = { key: string; label: string; counts: Record<Action, number>; outcome: Record<Outcome, number>; rows: Record<Action, PlanRow[]> }
+/** A choice HQ makes on the review screen. value: what the plan used (their answer, or Lumio's suggestion). */
 export type Decision = {
   key: string; kind: 'venue' | 'school' | 'child' | 'family'; name: string; why: string
   options: { value: string; label: string }[]; value: string; suggested: string
+  /** HQ has answered it (value is their choice, not Lumio's suggestion). */
+  answered: boolean
 }
 /** noEmailConsent: new families with no email opt-in recorded in the file (they won't get newsletters unless HQ confirms).
  *  written: per table, the rows the import will create and the rows it will update (what Undo deletes and puts back). */
@@ -180,7 +189,7 @@ type Ctx = { hqId: string; userId: string; newId: () => string; now: string; tod
   confirmEmailOptIn?: boolean
   /** HQ's answers to plan.decisions, by key. */
   decisions?: Record<string, string>
-  /** The records came from an AI read: a venue or school it would add is asked about, never added silently. */
+  /** The records came from an AI read: a school that looks like a heading is flagged. */
   aiRead?: boolean }
 
 export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing: Existing, ctx: Ctx): ImportPlan {
@@ -195,32 +204,36 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
   const ops: Op[] = []
   const tables = new Map<string, PlanTable>()
   const table = (key: string, label: string) => {
-    if (!tables.has(key)) tables.set(key, { key, label, counts: { new: 0, updated: 0, skipped: 0, review: 0 }, rows: { new: [], updated: [], skipped: [], review: [] } })
+    if (!tables.has(key)) tables.set(key, { key, label, counts: { new: 0, updated: 0, skipped: 0, review: 0 }, outcome: { added: 0, updated: 0, linked: 0, unchanged: 0, left: 0 }, rows: { new: [], updated: [], skipped: [], review: [] } })
     return tables.get(key)!
   }
   let writes = 0
   let noEmailConsent = 0
   // Every row written counts towards "Import N records", sessions and pack records included.
-  const record = (key: string, label: string, row: PlanRow) => {
+  const record = (key: string, label: string, row: PlanRow, outcome: Outcome = !row.writes ? (row.match ? 'unchanged' : 'left') : row.action === 'updated' ? 'updated' : 'added') => {
     const t = table(key, label)
     t.counts[row.action]++
+    t.outcome[outcome]++
     if (t.rows[row.action].length < SHOWN) t.rows[row.action].push(row)
     if (row.writes) writes++
   }
-  const catRow = (c: ImpactSaveCategory, row: PlanRow) => record(c, IMPACT_CATEGORY_LABEL[c], row)
+  const catRow = (c: ImpactSaveCategory, row: PlanRow, outcome?: Outcome) => record(c, IMPACT_CATEGORY_LABEL[c], row, outcome)
   const flagsOf = (r: Rec) => (Array.isArray(r._review) ? (r._review as string[]) : [])
 
   // ── Decisions: one per name, used everywhere that name appears ──
   const decisions: Decision[] = []
-  const decided = new Map<string, string>()
-  const decide = (d: Omit<Decision, 'value'>): string => {
-    if (decided.has(d.key)) return decided.get(d.key)!
+  const decided = new Map<string, Decision>()
+  const decide = (d: Omit<Decision, 'value' | 'answered'>): Decision => {
+    const had = decided.get(d.key)
+    if (had) return had
     const asked = ctx.decisions?.[d.key]
-    const value = asked !== undefined && d.options.some(o => o.value === asked) ? asked : d.suggested
-    decisions.push({ ...d, value })
-    decided.set(d.key, value)
-    return value
+    const answered = asked !== undefined && d.options.some(o => o.value === asked)
+    const made: Decision = { ...d, value: answered ? asked : d.suggested, answered }
+    decisions.push(made)
+    decided.set(d.key, made)
+    return made
   }
+  const whose = (d: Decision) => (d.answered ? 'your choice' : 'Lumio’s suggestion')
   const SEE = 'check under “Needs your decision”'
 
   // ── Linking, over existing rows and the ones this import makes ──
@@ -228,38 +241,60 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
   const byName = (rows: Row[], name: unknown, field = 'name') => rows.filter(x => fold(x[field]) === fold(name))
   const venueLabel = (v: Row) => [v.name, [v.session_day, String(v.session_time ?? '').slice(0, 5)].filter(Boolean).join(' '), v.postcode].filter(Boolean).join(' · ')
   const schoolLabel = (v: Row) => [v.name, v.postcode].filter(Boolean).join(' · ')
-  type Choice = { id: string | null; create?: boolean; note?: string }
+  // Only rows saved in Lumio are ever offered as a match (see the note at the top).
+  const savedIds = new Set([...existing.schools, ...existing.venues, ...existing.children].map(x => x.id))
+  const saved = (rows: Row[]) => rows.filter(x => savedIds.has(x.id))
+  /** decision: set when HQ was asked. note: what to say on the row. */
+  type Choice = { id: string | null; create?: boolean; note?: string; decision?: Decision }
   /** A venue or school by name: exact, or HQ's decision among close ones. row: for a Venues/Schools record (which may add one), not a link. */
-  function placeChoice(kind: 'venue' | 'school', name: unknown, rows: Row[], cands: { row: Row; why: string[] }[], row: boolean): Choice {
+  function placeChoice(kind: 'venue' | 'school', name: unknown, rows: Row[], cands: Candidate<Row>[], row: boolean): Choice {
     const word = kind === 'venue' ? 'venue' : 'school'
     const exact = byName(rows, name)
     if (exact.length === 1) return { id: exact[0].id }
     if (exact.length > 1) return { id: null, note: `More than one ${word} called “${name}” — linked to none` }
-    if (!cands.length && !(row && ctx.aiRead)) return row ? { id: null, create: true } : { id: null, note: `No ${word} called “${name}” — saved without a ${word}` }
-    const label = kind === 'venue' ? venueLabel : schoolLabel
-    const ordered = [...cands.map(c => c.row), ...rows.filter(v => !cands.some(c => c.row === v))].slice(0, 40)
     const best = cands[0]
-    const value = decide({
+    // The same name written another way in this file ("Kings Oak" on a child, "King's Oak Primary" on the Schools tab).
+    const alike = rows.filter(x => !savedIds.has(x.id) && (kind === 'venue' ? sameVenueName : sameSchoolName)(name, x.name))
+    if (!row && !best?.corroborated && alike.length === 1) return { id: alike[0].id, note: `“${name}” linked to ${alike[0].name}, from this file` }
+    if (!best) {
+      if (!row) return { id: null, note: `No ${word} called “${name}” — saved without a ${word}` }
+      return { id: null, create: true, note: alike.length ? `Also in this file as “${alike[0].name}” — check they’re different ${word}s` : undefined }
+    }
+    const label = kind === 'venue' ? venueLabel : schoolLabel
+    const ordered = [...cands.map(c => c.row), ...saved(rows).filter(v => !cands.some(c => c.row === v))].slice(0, 40)
+    const because = best.why.length ? best.why.join(', ') : best.corroborated ? 'the same name, written differently' : 'only the name is similar'
+    const d = decide({
       key: `${kind}:${fold(name)}`, kind, name: String(name),
-      why: best ? `Not an exact match for any ${word} in Lumio. Closest: ${best.row.name}${best.why.length ? ` (${best.why.join(', ')})` : ''}` : `Read by AI and not in Lumio — choose a ${word}, or add it as a new one`,
-      options: [...ordered.map(v => ({ value: v.id, label: label(v) })), row ? { value: 'new', label: `Add “${name}” as a new ${word}` } : { value: 'none', label: `Don’t link a ${word}` }],
-      suggested: best ? best.row.id : row ? 'new' : 'none',
+      why: `Not an exact match for any ${word} in Lumio. Closest: ${best.row.name} (${because})`,
+      options: [row ? { value: 'new', label: `Add “${name}” as a new ${word}` } : { value: 'none', label: `Don’t link a ${word}` }, ...ordered.map(v => ({ value: v.id, label: label(v) }))],
+      suggested: best.corroborated ? best.row.id : row ? 'new' : 'none',
     })
-    if (value === 'new') return row ? { id: null, create: true, note: `Added as a new ${word} — ${SEE}` } : { id: null, note: `No ${word} called “${name}” — saved without a ${word}` }
-    if (value === 'none') return { id: null, note: `“${name}” not linked to a ${word} — ${SEE}` }
-    return { id: value, note: `“${name}” matched to ${rows.find(v => v.id === value)?.name ?? `the chosen ${word}`} — ${SEE}` }
+    const see = d.answered ? '' : ` — ${SEE}`
+    if (d.value === 'new') return row ? { id: null, create: true, decision: d, note: `Added as a new ${word} (${whose(d)})${see}` } : { id: null, decision: d, note: `No ${word} called “${name}” — saved without a ${word}` }
+    if (d.value === 'none') return { id: null, decision: d, note: `“${name}” not linked to a ${word} (${whose(d)})${see}` }
+    return { id: d.value, decision: d, note: `“${name}” matched to ${rows.find(v => v.id === d.value)?.name ?? `the chosen ${word}`} (${whose(d)})${see}` }
   }
   const schoolFor = (name: unknown, notes: string[]): string | null => {
     if (!name) return null
-    const c = placeChoice('school', name, pool.schools, schoolCandidates(name, pool.schools), false)
+    const c = placeChoice('school', name, pool.schools, schoolCandidates(name, saved(pool.schools)), false)
     if (c.note) notes.push(c.note)
     return c.id
   }
   const venueFor = (name: unknown, notes: string[]): string | null => {
     if (!name) return null
-    const c = placeChoice('venue', name, pool.venues, venueCandidates(name, pool.venues), false)
+    const c = placeChoice('venue', name, pool.venues, venueCandidates(name, saved(pool.venues)), false)
     if (c.note) notes.push(c.note)
     return c.id
+  }
+  /** A Venues or Schools record with no exact match: add it, or only link it to the one chosen. */
+  function place(c: 'venues' | 'schools', r: Rec, choice: Choice, rows: Row[]) {
+    const asks = !!choice.decision && !choice.decision.answered
+    // Waiting for an answer: in needs review. Answered, or nothing close: simply new.
+    if (choice.create) { put(c, asks ? { ...r, _review: [...flagsOf(r), choice.note!] } : r, null, '', {}, rows, !asks && choice.note ? [choice.note] : []); return }
+    // A close match only links: the existing record's details aren't rewritten from a different name.
+    const to = rows.find(x => x.id === choice.id)?.name
+    if (!choice.decision || !to) { leave(c, r, 'review', choice.note ?? 'Not imported'); return }
+    leave(c, r, asks ? 'review' : 'skipped', choice.note!, `Linked to ${to} (${whose(choice.decision)}) — its details are left as they are`, 'linked')
   }
   const familyMatch = (email: unknown, phone: unknown, name: unknown): { row: Row; how: string } | null => {
     const e = String(email ?? '').toLowerCase()
@@ -311,7 +346,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
         Object.assign(match, patch)
       }
       catRow(c, { label, action: flags.length ? 'review' : writesNow ? 'updated' : 'skipped', match: `Matches an existing record (${how})`,
-        changes: changes.length ? changes : undefined, notes: [...flags, ...notes, ...(writesNow ? [] : ['Nothing to change'])], writes: writesNow })
+        changes: changes.length ? changes : undefined, notes: [...flags, ...notes, ...(writesNow ? [] : ['Nothing to change'])], writes: writesNow }, writesNow ? 'updated' : 'unchanged')
       return match.id
     }
     const id = ctx.newId()
@@ -334,17 +369,15 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     catRow(c, { label, action: flags.length ? 'review' : 'new', notes: [...flags, ...notes], writes: true })
     return id
   }
-  const leave = (c: ImpactSaveCategory, r: Rec, action: 'skipped' | 'review', why: string, match?: string) =>
-    catRow(c, { label: recordLabel(c, r), action, match, notes: [why, ...flagsOf(r)], writes: false })
+  const leave = (c: ImpactSaveCategory, r: Rec, action: 'skipped' | 'review', why: string, match?: string, outcome: Outcome = action === 'skipped' && match ? 'unchanged' : 'left') =>
+    catRow(c, { label: recordLabel(c, r), action, match, notes: [why, ...flagsOf(r)], writes: false }, outcome)
 
-  // No school of this name in Lumio: a close one is HQ's choice (an AI read always asks).
-  function newSchool(r: Rec) {
-    const c = placeChoice('school', r.name, pool.schools, schoolCandidates(r.name, pool.schools, r.postcode), true)
-    if (c.create) { put('schools', c.note ? { ...r, _review: [...flagsOf(r), c.note] } : r, null, '', {}, pool.schools, []); return }
-    // A close match only links: the existing school's details aren't rewritten from a different name.
-    leave('schools', r, 'review', c.note!, `Linked to ${pool.schools.find(x => x.id === c.id)?.name} (your choice) — its details are left as they are`)
-  }
-  for (const r of records.schools) {
+  // No school of this name in Lumio: a close one is HQ's choice.
+  const newSchool = (r: Rec) => place('schools', r, placeChoice('school', r.name, pool.schools, schoolCandidates(r.name, saved(pool.schools), r.postcode, r.contact_email), true), pool.schools)
+  // An AI read can take an area heading for a school: a row that looks like one is flagged.
+  const headings = ctx.aiRead ? maybeHeadings(records.schools) : new Set<Rec>()
+  for (const read of records.schools) {
+    const r = headings.has(read) ? { ...read, _review: [...flagsOf(read), MAYBE_HEADING] } : read
     const names = byName(pool.schools, r.name)
     const pc = postcode(r.postcode)
     if (pc) {
@@ -375,10 +408,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
     if (hits.length > 1) { leave('venues', r, 'review', 'More than one venue with this name in Lumio — not imported'); continue }
     if (hits.length) { put('venues', r, hits[0], 'name', {}, pool.venues, []); continue }
     const dt = cleanDayTime(r.session_day as string | null, r.session_time as string | null)
-    const c = placeChoice('venue', r.name, pool.venues, venueCandidates(r.name, pool.venues, { day: dt.day ?? r.session_day, time: dt.time ?? r.session_time, postcode: r.postcode }), true)
-    if (c.create) { put('venues', c.note ? { ...r, _review: [...flagsOf(r), c.note] } : r, null, '', {}, pool.venues, []); continue }
-    // A close match only links: the existing venue's details aren't rewritten from a different name.
-    leave('venues', r, 'review', c.note!, `Linked to ${pool.venues.find(x => x.id === c.id)?.name} (your choice) — its details are left as they are`)
+    place('venues', r, placeChoice('venue', r.name, pool.venues, venueCandidates(r.name, saved(pool.venues), { day: dt.day ?? r.session_day, time: dt.time ?? r.session_time, postcode: r.postcode }), true), pool.venues)
   }
 
   for (const r of records.coaches) {
@@ -403,7 +433,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
       const why = [r.consent_data === false ? 'the file says no data consent' : r.consent_data !== true ? 'no data consent recorded' : '', firstOnly && !r.email ? 'only a first name and no email' : ''].filter(Boolean).join('; ')
       if (why) {
         const v = decide({ key: `family:${fold(r.email || r.phone || gname)}`, kind: 'family', name: gname || '(no name)', why: why[0].toUpperCase() + why.slice(1),
-          options: [{ value: 'skip', label: 'Leave out' }, { value: 'import', label: 'Import' }], suggested: 'skip' })
+          options: [{ value: 'skip', label: 'Leave out' }, { value: 'import', label: 'Import' }], suggested: 'skip' }).value
         if (v === 'skip') { leftOut.push({ r, why }); leave('families', r, 'review', `Not imported: ${why} — tick it under “Needs your decision” to import`); continue }
         notes.push(`Imported with ${why} — your choice`)
       }
@@ -542,14 +572,21 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
       const family = leftOutKids.get(fold(r.child_name))
       if (family) { leave('registers', r, 'review', `Not imported: ${r.child_name}’s family (${family}) is left out — tick it under “Needs your decision”`); continue }
       // A close name ("Zara Rahmen") is HQ's choice; no close name isn't imported.
-      const cands = childCandidates(r.child_name, pool.children)
-      if (!cands.length) { leave('registers', r, 'review', `No child called “${r.child_name}” in Lumio — add them first, then import this register again`); continue }
-      const v = decide({ key: `child:${fold(r.child_name)}`, kind: 'child', name: String(r.child_name), why: `No child with this exact name. Closest: ${childLabel(cands[0].row)}`,
-        options: [...cands.slice(0, 10).map(c => ({ value: c.row.id, label: childLabel(c.row) })), { value: 'none', label: 'Leave out — not this child' }], suggested: cands[0].row.id })
-      if (v === 'none') { leave('registers', r, 'review', `“${r.child_name}” left out — your choice`); continue }
-      kids = pool.children.filter(k => k.id === v)
-      notes.push(`“${r.child_name}” matched to ${kids[0].name} — ${SEE}`)
-      closeChild = true
+      const cands = childCandidates(r.child_name, saved(pool.children))
+      if (!cands.length) {
+        const here = childCandidates(r.child_name, pool.children)[0]
+        leave('registers', r, 'review', here ? `No child called “${r.child_name}”. This file adds ${here.row.name} — if that’s who it is, correct the spelling in the file` : `No child called “${r.child_name}” in Lumio — add them first, then import this register again`)
+        continue
+      }
+      // A similar name alone never picks a child: the register has to be from the same school too.
+      const atSchool = r.school_name ? cands.filter(c => { const s = pool.schools.find(x => x.id === c.row.school_id); return !!s && (fold(s.name) === fold(r.school_name) || sameSchoolName(s.name, r.school_name)) }) : []
+      const sure = atSchool.length === 1 ? atSchool[0] : null
+      const d = decide({ key: `child:${fold(r.child_name)}`, kind: 'child', name: String(r.child_name), why: `No child with this exact name. Closest: ${childLabel((sure ?? cands[0]).row)} (${sure ? 'same school as the register' : 'only the name is similar'})`,
+        options: [{ value: 'none', label: 'Leave out — not a child in Lumio' }, ...cands.slice(0, 10).map(c => ({ value: c.row.id, label: childLabel(c.row) }))], suggested: sure ? sure.row.id : 'none' })
+      if (d.value === 'none') { leave('registers', r, d.answered ? 'skipped' : 'review', `“${r.child_name}” left out (${whose(d)})${d.answered ? '' : ` — ${SEE}`}`); continue }
+      kids = pool.children.filter(k => k.id === d.value)
+      notes.push(`“${r.child_name}” matched to ${kids[0].name} (${whose(d)})${d.answered ? '' : ` — ${SEE}`}`)
+      closeChild = !d.answered
     }
     const child = kids[0]
     // "03/11" with no year: the year of the child's programme term.
@@ -576,7 +613,7 @@ export function planImport(records: Record<ImpactSaveCategory, Rec[]>, existing:
       if (typeof had.present === 'boolean' && had.present !== present && had.id) {
         ops.push({ kind: 'update', table: 'tp_attendance', id: String(had.id), patch: { present }, prev: { present: had.present } })
         had.present = present
-        catRow('registers', { label, action: flagsOf(r).length || closeChild ? 'review' : 'updated', match: 'Already on that session’s register', changes: [`${word(!present)} → ${word(present)}`], notes: [...flagsOf(r), ...notes], writes: true })
+        catRow('registers', { label, action: flagsOf(r).length || closeChild ? 'review' : 'updated', match: 'Already on that session’s register', changes: [`${word(!present)} → ${word(present)}`], notes: [...flagsOf(r), ...notes], writes: true }, 'updated')
       } else leave('registers', r, 'skipped', 'Already on that session’s register, marked the same — left as it is', 'Matches an existing record')
       continue
     }
@@ -637,4 +674,32 @@ export function writtenBy(ops: Op[]): Record<string, { created: number; updated:
 /** A short summary of a plan, stored with the import and shown in the history. */
 export function planCounts(plan: ImportPlan): Record<string, Record<Action, number> & { label: string }> {
   return Object.fromEntries(plan.tables.map(t => [t.key, { label: t.label, ...t.counts }]))
+}
+
+// ── Saying it: one breakdown, used by each table's line and beside the Import button ──
+const many = (n: number) => n.toLocaleString('en-GB')
+/** "62 will be added · 8 linked to schools already in Lumio (not added)". done: after the import. */
+export function outcomeLine(tables: Pick<PlanTable, 'label' | 'outcome'>[], done = false): string {
+  const sum = (o: Outcome) => tables.reduce((n, t) => n + t.outcome[o], 0)
+  const linkedIn = tables.filter(t => t.outcome.linked)
+  const [added, updated, linked, unchanged, left] = (['added', 'updated', 'linked', 'unchanged', 'left'] as Outcome[]).map(sum)
+  return [
+    added && `${many(added)} ${done ? 'added' : 'will be added'}`,
+    updated && `${many(updated)} ${done ? 'updated' : 'will be updated'}`,
+    linked && `${many(linked)} linked to ${linkedIn.length === 1 ? linkedIn[0].label.toLowerCase() : 'records'} already in Lumio (not added)`,
+    unchanged && `${many(unchanged)} already in Lumio, nothing to change`,
+    left && `${many(left)} left out`,
+  ].filter(Boolean).join(' · ') || 'Nothing to import'
+}
+
+/**
+ * The answers a bulk button gives. new: every venue and school that can be added is.
+ * suggested: every venue, school and register name Lumio has a corroborated match for takes
+ * it; one that is only a similar name has no suggested match, so it's left as it is.
+ */
+export function bulkAnswers(decisions: Decision[], to: 'new' | 'suggested'): Record<string, string> {
+  const places = decisions.filter(d => d.kind !== 'family')
+  return Object.fromEntries(to === 'new'
+    ? places.filter(d => d.options.some(o => o.value === 'new')).map(d => [d.key, 'new'])
+    : places.filter(d => d.suggested !== 'new' && d.suggested !== 'none').map(d => [d.key, d.suggested]))
 }
